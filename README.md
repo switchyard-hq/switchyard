@@ -211,6 +211,21 @@ docker compose -f deploy/compose.yaml start team-manager
 
 The restore replaces that database's contents in one transaction. For usage-ledger, stop and start `usage-ledger` instead.
 
+**A new PostgreSQL major version** (18 to 19 came in `8bbcc24`) cannot open the old version's files, so its data moves by dump and restore:
+
+```sh
+git switch --detach 8bbcc24~1         # the stack as it was, on PostgreSQL 18
+make up && scripts/ops/backup.sh      # one dump per database
+docker compose -f deploy/compose.yaml down -v
+git switch main && make up            # PostgreSQL 19, empty databases
+docker compose -f deploy/compose.yaml stop team-manager usage-ledger
+scripts/ops/restore.sh backups/team_manager-<UTC>.dump
+scripts/ops/restore.sh backups/usage_ledger-<UTC>.dump
+docker compose -f deploy/compose.yaml start team-manager usage-ledger
+```
+
+Without data worth keeping, `docker compose -f deploy/compose.yaml down -v` and `make up` is enough.
+
 ### Configuration
 
 Each service has one config file per profile in its own repo, `resources/config/configuration-<profile>.yaml`:
@@ -499,6 +514,7 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 | `make up` fails with `unable to prepare context` | The service repos are not cloned beside this one. Run `make repos`, or set `SWITCHYARD_REPOS`. |
 | The gateways exit at startup naming `GEMINI_API_KEY` | `.env` is missing or has no key. Create it with `GEMINI_API_KEY=<your key>`, or use `make up-mock-llm`. |
 | team-manager or usage-ledger exits: `password authentication failed`, or `database ... does not exist` | The PostgreSQL volume predates the per-service databases. Drop it once: `docker compose -f deploy/compose.yaml down -v`, then `make up`. |
+| PostgreSQL keeps restarting: `database files are incompatible with server` | The volume was made by an older PostgreSQL major version. Move the data by dump and restore, or drop the volume ([Backup and restore](#backup-and-restore)). |
 | `/ready` stays 503 on the gateway | It has no key snapshot yet. Check that team-manager is up, and that both use the same `deploy/secrets/service_token`. |
 | 401 `invalid_api_key` right after creating a key | The replicas reload keys within about a second; retry. If it persists, the key was revoked or has expired. |
 | 429 `rate_limit_exceeded` | The team's `rps` and `burst` are too low for its traffic; raise them on the admin API or in the console. |
