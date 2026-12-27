@@ -32,7 +32,7 @@ make all        # this repo's checks; each service repo has its own make all
 | Check | In a service | In this repo |
 |---|---|---|
 | `lint` | golangci-lint (ESLint, Prettier and tsc in admin-console), generated docs and types up to date, contract copies match | Compose with every override, ShellCheck |
-| `unit-tests` | unit tests, with the race detector | the SLO rule tests (promtool) |
+| `unit-tests` | unit tests, with the race detector | the SLO rule tests (promtool), and the shell scripts' tests (bats, with coverage) |
 | `e2e-tests` | the service's e2e spec (Testcontainers; Playwright for the console) | the whole stack from each service's `main`, acceptance tests through the edge |
 | `quality-gate` | SonarQube: coverage of at least 80%, no new bugs or vulnerabilities | SonarQube on the deploy config and scripts |
 | `image-scan` | builds the image, Trivy scan | builds the edge image, Trivy scan |
