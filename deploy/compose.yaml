@@ -12,7 +12,7 @@ name: switchyard
 
 services:
   postgres:
-    image: postgres:18-alpine # keep in step with the services' integration and e2e tests
+    image: postgres:19-alpine # keep in step with the services' integration and e2e tests
     restart: unless-stopped
     # One server; each service owns its own database and role, which
     # postgres/create-service-databases.sh creates on the first start (an
