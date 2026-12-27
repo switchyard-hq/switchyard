@@ -77,7 +77,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 
 The failure modes around them are tested too:
 
-- Valkey down: `TestScenario_RedisOutageBudgetDegraded`.
+- Valkey down: `TestScenario_ValkeyOutageBudgetDegraded`.
 - A replica stopped with calls in flight: `TestScenario_GracefulShutdownDropsNothing`.
 - Keys that expire: `TestScenario_ExpiredKeyRejected`.
 - team-manager down: `TestTeamKeys_LastSnapshotServesWhileTeamManagerIsDown`.
