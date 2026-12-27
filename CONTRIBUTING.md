@@ -4,7 +4,7 @@ Switchyard is five repos in the [switchyard-hq](https://github.com/switchyard-hq
 
 ## 1. Set up
 
-You need Git, `make` (Windows: `winget install ezwinports.make`, or WSL) and Docker. The Go services also need Go 1.27 and [golangci-lint](https://golangci-lint.run/welcome/install/) v2; admin-console needs Node 24. Scripts are POSIX shell; on Windows use Git Bash or WSL.
+You need Git, `make` (Windows: `winget install ezwinports.make`, or WSL) and Docker. The Go services also need Go 1.27 and [golangci-lint](https://golangci-lint.run/welcome/install/) v2; admin-console needs Node 26. Scripts are POSIX shell; on Windows use Git Bash or WSL.
 
 Clone the repos side by side; the local stack builds each service from its folder:
 
