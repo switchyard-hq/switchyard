@@ -38,7 +38,7 @@ services:
 
   kafka:
     # The native (GraalVM) build of Apache Kafka: ready in about a second.
-    image: apache/kafka-native:4.1.1 # keep in step with the services' integration tests
+    image: apache/kafka-native:4.4.0 # keep in step with the services' integration tests
     restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
