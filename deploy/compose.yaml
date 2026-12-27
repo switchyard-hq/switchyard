@@ -367,7 +367,7 @@ services:
   # cgroups and filesystem, so it is the one privileged container; it is
   # never published.
   cadvisor:
-    image: ghcr.io/google/cadvisor:v0.61.1
+    image: ghcr.io/google/cadvisor:v0.62.0
     restart: unless-stopped
     command:
       - --docker_only=true
