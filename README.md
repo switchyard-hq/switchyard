@@ -484,6 +484,7 @@ This repo tests the assembled system:
 |---|---|---|
 | Compose file with every override | `make check-deploy` | no |
 | Prometheus config and SLO rule tests (promtool) | `make check-observability` | yes |
+| The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 
@@ -504,6 +505,7 @@ deploy/loki/, deploy/tempo/   log and trace storage
 scripts/ops/                  backup and restore, per database
 scripts/demo/                 the failover demo (make up-local-llm)
 tests/acceptance/             YAML acceptance tests through the edge, and their per-environment configs
+tests/scripts/                the shell scripts' unit tests (bats) and the image that runs them under kcov
 docs/adding-code.md           where a change goes: which repo, and the recipes inside a service
 ```
 
