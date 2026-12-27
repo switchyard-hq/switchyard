@@ -55,7 +55,8 @@ stages:
       json:
         error: { type: invalid_request_error, code: invalid_request, message: !anystr }
 
-  - name: GET /admin/v1/spend/month-to-date answers 404 for an unknown team
+  # usage-ledger keeps no list of teams: a team it has no usage for has spent nothing.
+  - name: GET /admin/v1/spend/month-to-date answers zero for a team with no usage
     request:
       url: "{base_url}/admin/v1/spend/month-to-date"
       method: GET
@@ -63,9 +64,11 @@ stages:
       headers: *admin
       params: { team: "{unknown_id}" }
     response:
-      status_code: 404
+      status_code: 200
       json:
-        error: { type: invalid_request_error, code: not_found, message: !anystr }
+        team_id: "{unknown_id}"
+        month: !anystr
+        cost_micros: 0
 
   - name: GET /admin/v1/spend/month-to-date needs the admin token
     request:

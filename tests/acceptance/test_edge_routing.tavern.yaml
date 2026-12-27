@@ -118,7 +118,6 @@ stages:
       url: "{base_url}/console"
       method: GET
       timeout: !int "{timeout}"
-      allow_redirects: false
     response:
       status_code: 301
 
