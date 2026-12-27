@@ -1,5 +1,5 @@
-# Weekly dependency updates: the actions, the edge image's base, and the
-# images the Compose stack pins. Each service repo updates its own.
+# Weekly dependency updates: the actions, the edge image's base, the
+# script tests' image, and the images the Compose stack pins. Each service repo updates its own.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -17,6 +17,12 @@ updates:
       interval: weekly
     commit-message:
       prefix: build(deps)
+  - package-ecosystem: docker
+    directory: /tests/scripts
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: test(deps)
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
