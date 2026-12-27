@@ -14,9 +14,11 @@
 # Database backups (scripts/ops/backup.sh)
 /backups/
 
+# The shell scripts' test coverage (make test-scripts)
+/coverage/
+
 # Build output left in old clones by the single service this repo once
 # held (now the service repos); safe to delete.
 /bin/
-/coverage/
 /web/
 *.exe

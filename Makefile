@@ -20,11 +20,13 @@ PROMETHEUS_IMAGE ?= prom/prometheus:v3.17.0
 # Where the acceptance tests point: tests/acceptance/config/configuration-$(ENV).yaml.
 ENV            ?= local
 TAVERN_VERSION ?= 4.0.2
+# The shell scripts' unit tests (bats) run under kcov in this image (tests/scripts/Dockerfile).
+SCRIPT_TEST_IMAGE ?= switchyard-script-tests
 
 COMPOSE = docker compose -f deploy/compose.yaml
 OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml
 
-.PHONY: help all repos check-deploy check-observability docker \
+.PHONY: help all repos check-deploy check-observability test-scripts docker \
 	up up-mock-llm up-local-llm up-tls certs down secrets test-acceptance
 
 # ---- Everyday ---------------------------------------------------------------
@@ -32,7 +34,7 @@ OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml
 help: ## List the targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
 
-all: check-deploy check-observability ## Every check a PR needs that runs without a stack.
+all: check-deploy check-observability test-scripts ## Every check a PR needs that runs without a stack.
 
 repos: ## Clone the service repos beside this one, where the stack builds them from; pull those already there.
 	@for repo in $(SERVICE_REPOS); do \
@@ -47,6 +49,14 @@ check-deploy: secrets ## Check the Compose file with every override.
 	@for override in $(OVERRIDES); do \
 		$(COMPOSE) -f "deploy/$$override" config --quiet && echo "deploy/$$override: ok" || exit 1; \
 	done
+
+test-scripts: ## Unit-test the shell scripts (bats, in Docker), with line coverage for SonarQube in coverage/scripts (kcov).
+	docker build --quiet --tag $(SCRIPT_TEST_IMAGE) tests/scripts >/dev/null
+	rm -rf coverage/scripts && mkdir -p coverage/scripts
+	MSYS_NO_PATHCONV=1 docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$(CURDIR):/repo" -w /repo $(SCRIPT_TEST_IMAGE) \
+		kcov --include-path=/repo/scripts,/repo/deploy/postgres /repo/coverage/scripts bats tests/scripts
+	# SonarQube matches report paths to files from the repo root.
+	sed 's|path="/repo/|path="|' coverage/scripts/bats.*/sonarqube.xml > coverage/scripts/sonarqube.xml
 
 check-observability: ## Check the Prometheus config and recording rules, and unit-test the SLO rules (promtool, in Docker).
 	MSYS_NO_PATHCONV=1 docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" \
