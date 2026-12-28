@@ -1,0 +1,103 @@
+# A team asks the knowledge base about a file in the shared folder, through
+# the edge, and gets an answer that names the file. make
+# test-acceptance-knowledge-base uploads the file first; it needs the stack
+# with make up-knowledge-base.
+---
+test_name: A team gets an answer from an uploaded file
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  - name: the operator creates the asking team
+    request:
+      url: "{base_url}/admin/v1/teams"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: &admin
+        Authorization: "Bearer {tavern.env_vars.SWITCHYARD_ADMIN_TOKEN}"
+      json:
+        slug: "acc-knowledge-{tavern.env_vars.ACCEPTANCE_RUN_ID}"
+        name: Knowledge askers
+        rps: 20
+        burst: 40
+        budget_micros: 300000000
+    response:
+      status_code: 201
+      save:
+        json:
+          team_id: id
+
+  - name: the operator issues the team a key
+    request:
+      url: "{base_url}/admin/v1/teams/{team_id}/keys"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *admin
+      json: { name: knowledge }
+    response:
+      status_code: 201
+      save:
+        json:
+          team_key: key
+
+  # The key reaches the knowledge base within its refresh time, and the file
+  # is found once the worker is done with it.
+  - name: the answer names the uploaded file
+    max_retries: 40
+    delay_after: 1
+    request:
+      url: "{base_url}/v1/knowledge/query"
+      method: POST
+      timeout: !int "{timeout}"
+      headers:
+        Authorization: "Bearer {team_key}"
+      json:
+        question: How many days of parental leave do we get?
+    response:
+      status_code: 200
+      json:
+        answer: !anystr
+        found: true
+        citations:
+          - id: 1
+            document: acceptance-leave-policy.md
+            section: Parental leave
+            quote: !anystr
+
+  - name: what no file says is not answered
+    request:
+      url: "{base_url}/v1/knowledge/query"
+      method: POST
+      timeout: !int "{timeout}"
+      headers:
+        Authorization: "Bearer {team_key}"
+      json:
+        question: What is the boiling point of tungsten?
+    response:
+      status_code: 200
+      json:
+        answer: I can't find this in the documents.
+        found: false
+        citations: []
+
+---
+test_name: The knowledge base refuses a caller without a key
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  - name: a question with no key
+    request:
+      url: "{base_url}/v1/knowledge/query"
+      method: POST
+      timeout: !int "{timeout}"
+      json: { question: "How many days of parental leave do we get?" }
+    response:
+      status_code: 401
+      json:
+        error:
+          message: a valid API key is required
+          type: invalid_request_error
+          code: invalid_api_key
