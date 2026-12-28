@@ -9,6 +9,13 @@ services:
       context: ${SWITCHYARD_REPOS:-../..}/llm-gateway
       target: mock-llm
     image: switchyard-mock-llm:local
+    # The knowledge base expects its model to answer with sources (make
+    # test-acceptance-knowledge-base); any other caller takes any text.
+    command:
+      - -reply
+      - >-
+        {"found": true, "answer": "You get 90 days [1].",
+        "citations": [{"id": 1, "quote": "90 days of paid parental leave"}]}
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]

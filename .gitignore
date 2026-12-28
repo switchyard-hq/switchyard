@@ -3,7 +3,9 @@
 
 # Local secrets (the Gemini key for make up); never committed
 .env
+.env.*
 *.env
+*.pem
 
 # Generated local stack secrets (make up)
 /deploy/secrets/
@@ -22,3 +24,10 @@
 /bin/
 /web/
 *.exe
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

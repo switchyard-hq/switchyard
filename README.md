@@ -34,6 +34,7 @@ This is the umbrella repo. It holds what the services share: the contracts betwe
 | [team-manager](https://github.com/switchyard-hq/team-manager) | teams, their limits and budgets, API keys (hashed), the audit log; the admin API for them | its PostgreSQL database; Kafka (tenancy events, through an outbox) |
 | [usage-ledger](https://github.com/switchyard-hq/usage-ledger) | every usage event, once each; daily totals; spend reports and keys' last use; each team's month-to-date spend | its PostgreSQL database; Kafka (reads usage events) |
 | [admin-console](https://github.com/switchyard-hq/admin-console) | the operator's web app (React) | the admin APIs, through the edge |
+| [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, with the asking team's key; team-manager (internal API); Qdrant; its PostgreSQL database; S3 and SQS |
 | switchyard (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
 The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and two internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
@@ -73,6 +74,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 | Clean errors when a stream breaks mid-answer | P7 | llm-gateway `TestScenario_S5_MidStreamFailureEndsCleanly` |
 | A model chain per request, picked by alias (`fast`, `smart`), with budgets held at its prices | P2, P6 | llm-gateway `TestE2E_TheModelNamesTheChain`, `TestE2E_TheBudgetCheckUsesTheNamedChain` |
 | Spend reports by team, model and day | P5 | usage-ledger `TestSpendReports_FinanceSeesEveryCallOnce` |
+| Answers from company files, sources checked, pay and personal data removed | | knowledge-base `test_an_uploaded_file_answers_with_its_source`, `test_a_planted_salary_reaches_nothing` |
 | New providers by config (factory pattern) | P6 | llm-gateway `TestScenario_S7_NewProviderByConfig` |
 | Bounded failure when every provider is down | P7 | llm-gateway `TestScenario_S8_AllProvidersDown502` |
 
@@ -94,7 +96,7 @@ You need Docker (Docker Desktop on Windows and macOS), `git` and `make` (Windows
 mkdir switchyard-hq && cd switchyard-hq
 git clone https://github.com/switchyard-hq/switchyard.git
 cd switchyard
-make repos     # clones llm-gateway, team-manager, usage-ledger and admin-console beside this repo
+make repos     # clones llm-gateway, team-manager, usage-ledger, admin-console and knowledge-base beside this repo
 ```
 
 `make repos` also pulls those already cloned. To build from somewhere else, set `SWITCHYARD_REPOS` to the folder that holds them (an absolute path).
@@ -136,6 +138,8 @@ Two more variants of the stack:
 ```sh
 make up-local-llm   # Ollama first in the chain (a small local model), Gemini behind it
 make up-tls         # TLS at the edge on https://localhost:8443 (mkcert if installed, else self-signed)
+make up-knowledge-base   # adds the knowledge base to the running stack; about 1 GB of memory
+make upload-knowledge FILE=handbook.md TO=shared   # or TO=teams/<team-slug>
 ```
 
 > **Upgrading a stack from before the split?** PostgreSQL creates the per-service databases only on an empty volume. Drop the old volumes once: `docker compose -f deploy/compose.yaml down -v`, then `make up`. This deletes the old data; back it up first if you need it.
@@ -205,6 +209,7 @@ The console's own repo explains how to work on it with live reload against this 
 | `/v1/`, `/health`, `/ready`, `/docs`, `/openapi.yaml` | llm-gateway (its API docs are at <http://localhost:8080/docs>) |
 | `/admin/v1/spend/`, `/admin/v1/reports/`, `/admin/v1/keys/last-used` | usage-ledger |
 | the rest of `/admin/` (teams, keys, revoke) | team-manager |
+| `/v1/knowledge/` | knowledge-base (503 while it is not running) |
 | `/console/` | admin-console |
 | `/internal/`, `/metrics` | nobody: 404 at the edge |
 
@@ -256,7 +261,8 @@ Secrets never go in config files, images or git. Each service reads them at star
 | `GEMINI_API_KEY` | llm-gateway | the git-ignored `.env` (not needed with `make up-mock-llm`) |
 | admin token | team-manager, usage-ledger | `deploy/secrets/admin_token` |
 | service token (internal APIs) | all three Go services | `deploy/secrets/service_token` |
-| database URLs, one role each | team-manager, usage-ledger | `deploy/secrets/<service>_database_url` |
+| database URLs, one role each | team-manager, usage-ledger, knowledge-base | `deploy/secrets/<service>_database_url` |
+| Qdrant key | knowledge-base, Qdrant | `deploy/secrets/qdrant_api_key` |
 | Valkey password, and its ACL with only a hash | llm-gateway, Valkey | `deploy/secrets/valkey_password`, `valkey_users.acl` |
 
 `make secrets` (run by every `make up*`) generates the files in the git-ignored `deploy/secrets/` and mounts them as Compose secrets. In CI they come from GitHub Actions secrets. Deployed environments will use the platform's secret store.
@@ -498,6 +504,7 @@ This repo tests the assembled system:
 | Prometheus config and SLO rule tests (promtool) | `make check-observability` | yes |
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
+| The knowledge base through the edge: upload a file, ask, get its source | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 
 CI runs all of them. Its e2e job builds the whole stack from each service's `main` with the mock provider and runs the acceptance tests through the edge.
@@ -507,6 +514,7 @@ CI runs all of them. Its e2e job builds the whole stack from each service's `mai
 ```text
 contracts/                    the Kafka events and internal HTTP APIs between the services (canonical copies)
 deploy/compose.yaml           the local stack: the four services, the edge, PostgreSQL, Kafka, Valkey, observability
+deploy/compose.knowledge-base.yaml  the optional knowledge base, Qdrant, and an S3 and SQS emulator
 deploy/compose.*.yaml         its variants: mock-llm, local-llm (Ollama), tls
 deploy/nginx/                 the edge's config and its routes (edge-routes.conf)
 deploy/docker/                the edge's Dockerfile
@@ -551,7 +559,7 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 - **Events in, ledger by event ID.** Usage events are written to the ledger once each, by event ID, so a redelivery or a replayed partition never charges twice.
 - **No fallback once a stream has started.** A provider that fails mid-stream ends the client's stream with an error event and `[DONE]`. Splicing a second provider's answer onto the first would hand the client text that no model wrote.
 - **Providers by config.** Each provider type is an adapter behind one port, chosen by a factory from `type:` in the config. A new OpenAI-compatible endpoint needs no code.
-- **Prompts and completions are never stored or logged.** Only token counts, costs and IDs leave the request.
+- **Prompts and completions are never stored or logged.** Only token counts, costs and IDs leave the request. The knowledge base does store the text of the files given to it, after removing pay and personal data; no detector is perfect, so never connect payroll or HR folders to its bucket.
 
 ## Roadmap
 
