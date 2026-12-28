@@ -53,10 +53,12 @@ check-deploy: secrets ## Check the Compose file with every override.
 	done
 
 test-scripts: ## Unit-test the shell scripts (bats, in Docker), with line coverage for SonarQube in coverage/scripts (kcov).
+	# SQL inside a script is not shell: the tests check its text, and kcov must not count it.
 	docker build --quiet --tag $(SCRIPT_TEST_IMAGE) tests/scripts >/dev/null
 	rm -rf coverage/scripts && mkdir -p coverage/scripts
 	MSYS_NO_PATHCONV=1 docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp -v "$(CURDIR):/repo" -w /repo $(SCRIPT_TEST_IMAGE) \
-		kcov --include-path=/repo/scripts,/repo/deploy/postgres /repo/coverage/scripts bats tests/scripts
+		kcov --include-path=/repo/scripts,/repo/deploy/postgres --exclude-line='SELECT format(,WHERE NOT EXISTS,REVOKE ALL' \
+		/repo/coverage/scripts bats tests/scripts
 	# SonarQube matches report paths to files from the repo root.
 	sed 's|path="/repo/|path="|' coverage/scripts/bats.*/sonarqube.xml > coverage/scripts/sonarqube.xml
 
@@ -94,8 +96,10 @@ up-knowledge-base: secrets ## Add the knowledge base, with Qdrant and an S3 and 
 
 upload-knowledge: ## Put a file in the knowledge base: FILE=handbook.md TO=shared, or TO=teams/<team-slug>.
 	@test -n "$(FILE)" && test -n "$(TO)" || { echo "usage: make upload-knowledge FILE=handbook.md TO=shared"; exit 2; }
-	@MSYS_NO_PATHCONV=1 $(COMPOSE) -f deploy/compose.knowledge-base.yaml exec -T aws-emulator python /upload-knowledge-file.py \
+	@MSYS_NO_PATHCONV=1 $(COMPOSE) -f deploy/compose.knowledge-base.yaml exec -T aws-emulator python -c \
+		'import sys, boto3; boto3.client("s3").put_object(Bucket="switchyard-knowledge", Key=sys.argv[1], Body=sys.stdin.buffer.read())' \
 		"knowledge/$(TO)/$(notdir $(FILE))" < "$(FILE)"
+	@echo "uploaded knowledge/$(TO)/$(notdir $(FILE))"
 
 certs: ## Write a local TLS certificate for the edge to deploy/certs/ (git-ignored): mkcert if installed, else self-signed.
 	@mkdir -p deploy/certs
