@@ -9,6 +9,7 @@ setup_secrets() {
 	mkdir -p "$SECRETS_DIR"
 	printf 'team-manager-password' >"$SECRETS_DIR/team_manager_db_password"
 	printf 'usage-ledger-password' >"$SECRETS_DIR/usage_ledger_db_password"
+	printf 'knowledge-base-password' >"$SECRETS_DIR/knowledge_base_db_password"
 }
 
 @test "creates a database and a role for each service, with its own password" {
@@ -20,9 +21,12 @@ setup_secrets() {
 	[ "$status" -eq 0 ]
 	grep -qx "psql -v ON_ERROR_STOP=1 --username switchyard --dbname switchyard -v role=team_manager -v password=team-manager-password" "$CALLS_LOG"
 	grep -qx "psql -v ON_ERROR_STOP=1 --username switchyard --dbname switchyard -v role=usage_ledger -v password=usage-ledger-password" "$CALLS_LOG"
-	[ "$(grep -c '^CREATE ROLE :"role" LOGIN PASSWORD :'"'"'password'"'"';$' "$CALLS_LOG.sql")" -eq 2 ]
-	[ "$(grep -c '^CREATE DATABASE :"role" OWNER :"role";$' "$CALLS_LOG.sql")" -eq 2 ]
-	[ "$(grep -c '^REVOKE ALL ON DATABASE :"role" FROM PUBLIC;$' "$CALLS_LOG.sql")" -eq 2 ]
+	grep -qx "psql -v ON_ERROR_STOP=1 --username switchyard --dbname switchyard -v role=knowledge_base -v password=knowledge-base-password" "$CALLS_LOG"
+	[ "$(grep -c "CREATE ROLE %I LOGIN PASSWORD %L" "$CALLS_LOG.sql")" -eq 3 ]
+	[ "$(grep -c "CREATE DATABASE %I OWNER %I" "$CALLS_LOG.sql")" -eq 3 ]
+	[ "$(grep -c '^REVOKE ALL ON DATABASE :"role" FROM PUBLIC;$' "$CALLS_LOG.sql")" -eq 3 ]
+	# Only what is missing: the script runs again on older volumes.
+	[ "$(grep -c 'WHERE NOT EXISTS .* \\gexec$' "$CALLS_LOG.sql")" -eq 6 ]
 }
 
 @test "stops at the first service whose database cannot be created" {

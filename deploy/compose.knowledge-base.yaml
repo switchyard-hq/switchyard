@@ -1,0 +1,100 @@
+# The knowledge base: answers from files dropped in an S3 bucket. Optional,
+# because its search and detection models need about 1 GB of memory more
+# than the rest of the stack:
+#   make up-knowledge-base  (on top of a running stack; make down stops it all)
+#
+# Put a file in the bucket with make upload-knowledge FILE=... TO=...
+services:
+  # S3 and SQS on this machine, in memory: files are gone when it stops. In
+  # production this is AWS itself (aws.endpoint_url: null).
+  aws-emulator:
+    image: motoserver/moto:5.2.7 # keep in step with knowledge-base's e2e tests
+    restart: unless-stopped
+    volumes:
+      - ./aws/create-knowledge-bucket.py:/create-knowledge-bucket.py:ro
+      - ./aws/upload-knowledge-file.py:/upload-knowledge-file.py:ro
+    healthcheck:
+      # Healthy once the bucket reports its files to the queue; safe to repeat.
+      test: [CMD, python, /create-knowledge-bucket.py]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+
+  # The searchable passages. Not published and not backed up: they are rebuilt
+  # from the files.
+  qdrant:
+    image: qdrant/qdrant:v1.21.0-unprivileged # keep in step with knowledge-base's e2e tests
+    restart: unless-stopped
+    entrypoint: [sh, -c, 'QDRANT__SERVICE__API_KEY="$$(cat /run/secrets/qdrant_api_key)" exec ./entrypoint.sh']
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    secrets: [qdrant_api_key]
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      # The image has no HTTP client.
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/6333"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1
+
+  # Answers questions, under /v1/knowledge/ through the edge.
+  knowledge-base-api: &knowledge-base
+    build:
+      context: ${SWITCHYARD_REPOS:-../..}/knowledge-base
+    image: switchyard-knowledge-base:local
+    restart: unless-stopped
+    command: [api]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/knowledge_base_database_url
+      QDRANT_API_KEY_FILE: /run/secrets/qdrant_api_key
+      SWITCHYARD_SERVICE_TOKEN_FILE: /run/secrets/service_token
+    secrets: [knowledge_base_database_url, qdrant_api_key, service_token]
+    depends_on:
+      postgres: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/ready', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 24
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    cpus: 1
+
+  # Processes the files the bucket reports.
+  knowledge-base-worker:
+    <<: *knowledge-base
+    command: [worker]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/knowledge_base_database_url
+      QDRANT_API_KEY_FILE: /run/secrets/qdrant_api_key
+      # The emulator takes any credentials.
+      AWS_ACCESS_KEY_ID: emulator
+      AWS_SECRET_ACCESS_KEY: emulator
+    secrets: [knowledge_base_database_url, qdrant_api_key]
+    depends_on:
+      postgres: { condition: service_healthy }
+      qdrant: { condition: service_healthy }
+      aws-emulator: { condition: service_healthy }
+    healthcheck: { disable: true }
+
+secrets:
+  knowledge_base_database_url: { file: secrets/knowledge_base_database_url }
+  qdrant_api_key: { file: secrets/qdrant_api_key }
+
+volumes:
+  qdrant-data:

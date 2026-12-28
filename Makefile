@@ -1,4 +1,4 @@
-# Switchyard developer commands: run the four services together, and check
+# Switchyard developer commands: run the services together, and check
 # and test the stack. Each service builds and tests itself in its own repo.
 # `make help` lists the targets. Needs a POSIX shell: on Windows, Git Bash
 # or WSL.
@@ -10,7 +10,7 @@ SHELL := sh
 # The GitHub organisation the service repos live in, cloned by make repos.
 ORG ?= switchyard-hq
 # The service repos, cloned beside this one (deploy/compose.yaml builds them).
-SERVICE_REPOS = llm-gateway team-manager usage-ledger admin-console
+SERVICE_REPOS = llm-gateway team-manager usage-ledger admin-console knowledge-base
 OLLAMA_MODEL ?= gemma3:270m
 # The edge image's name, and the most it may weigh, in MB.
 IMAGE        ?= switchyard-edge
@@ -20,14 +20,16 @@ PROMETHEUS_IMAGE ?= prom/prometheus:v3.17.0
 # Where the acceptance tests point: tests/acceptance/config/configuration-$(ENV).yaml.
 ENV            ?= local
 TAVERN_VERSION ?= 4.0.2
+# What test-acceptance runs: everything but the optional knowledge base's tests.
+ACCEPTANCE_TESTS ?= --ignore=knowledge-base
 # The shell scripts' unit tests (bats) run under kcov in this image (tests/scripts/Dockerfile).
 SCRIPT_TEST_IMAGE ?= switchyard-script-tests
 
 COMPOSE = docker compose -f deploy/compose.yaml
-OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml
+OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml compose.knowledge-base.yaml
 
 .PHONY: help all repos check-deploy check-observability test-scripts docker \
-	up up-mock-llm up-local-llm up-tls certs down secrets test-acceptance
+	up up-mock-llm up-local-llm up-tls up-knowledge-base upload-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -85,6 +87,16 @@ up-local-llm: secrets ## The local stack with Ollama first in the chain and Gemi
 up-tls: secrets certs ## The local stack with TLS at the edge on https://localhost:8443.
 	$(COMPOSE) -f deploy/compose.tls.yaml up -d --build --wait
 
+up-knowledge-base: secrets ## Add the knowledge base, with Qdrant and an S3 and SQS emulator, to the running stack.
+	$(COMPOSE) up -d --wait postgres
+	MSYS_NO_PATHCONV=1 $(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/create-service-databases.sh
+	$(COMPOSE) -f deploy/compose.knowledge-base.yaml up -d --build --wait knowledge-base-api knowledge-base-worker
+
+upload-knowledge: ## Put a file in the knowledge base: FILE=handbook.md TO=shared, or TO=teams/<team-slug>.
+	@test -n "$(FILE)" && test -n "$(TO)" || { echo "usage: make upload-knowledge FILE=handbook.md TO=shared"; exit 2; }
+	@MSYS_NO_PATHCONV=1 $(COMPOSE) -f deploy/compose.knowledge-base.yaml exec -T aws-emulator python /upload-knowledge-file.py \
+		"knowledge/$(TO)/$(notdir $(FILE))" < "$(FILE)"
+
 certs: ## Write a local TLS certificate for the edge to deploy/certs/ (git-ignored): mkcert if installed, else self-signed.
 	@mkdir -p deploy/certs
 	@test -s deploy/certs/edge.pem || \
@@ -106,7 +118,7 @@ secrets: ## Create the local stack's secrets in deploy/secrets/ (git-ignored) if
 	@test -s deploy/secrets/postgres_password || \
 		(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/postgres_password)
 	@# Each service's own database role (postgres/create-service-databases.sh) and its URL.
-	@for service in team_manager usage_ledger; do \
+	@for service in team_manager usage_ledger knowledge_base; do \
 		test -s deploy/secrets/$${service}_db_password || \
 			(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/$${service}_db_password); \
 		test -s deploy/secrets/$${service}_database_url || \
@@ -118,6 +130,8 @@ secrets: ## Create the local stack's secrets in deploy/secrets/ (git-ignored) if
 	@# What the gateways send the internal APIs of team-manager and usage-ledger.
 	@test -s deploy/secrets/service_token || \
 		(head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/service_token)
+	@test -s deploy/secrets/qdrant_api_key || \
+		(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/qdrant_api_key)
 	@test -s deploy/secrets/valkey_password || \
 		(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/valkey_password)
 	@test -s deploy/secrets/valkey_exporter_password || \
@@ -140,4 +154,8 @@ test-acceptance: ## YAML acceptance tests (pytest + Tavern, in Docker) against t
 		-e ACCEPTANCE_RUN_ID=$$(date +%s) \
 		-v "$(CURDIR)/tests/acceptance:/acceptance:ro" -w /acceptance python:3.13-slim sh -c \
 		'pip install -q --root-user-action=ignore tavern==$(TAVERN_VERSION) && \
-		pytest -p no:cacheprovider -v --tavern-global-cfg config/configuration-$(ENV).yaml'
+		pytest -p no:cacheprovider -v $(ACCEPTANCE_TESTS) --tavern-global-cfg config/configuration-$(ENV).yaml'
+
+test-acceptance-knowledge-base: ## Upload a file and ask about it, against the stack with make up-knowledge-base.
+	$(MAKE) upload-knowledge FILE=tests/acceptance/knowledge-base/files/acceptance-leave-policy.md TO=shared
+	$(MAKE) test-acceptance ACCEPTANCE_TESTS=knowledge-base
