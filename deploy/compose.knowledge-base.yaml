@@ -54,7 +54,8 @@ services:
     mem_limit: 512m
     cpus: 1
 
-  # Answers questions, under /v1/knowledge/ through the edge.
+  # Answers questions, under /v1/knowledge/ through the edge, and shows admins
+  # the files, under /admin/v1/knowledge/.
   knowledge-base-api: &knowledge-base
     build:
       context: ${SWITCHYARD_REPOS:-../..}/knowledge-base
@@ -65,10 +66,15 @@ services:
       DATABASE_URL_FILE: /run/secrets/knowledge_base_database_url
       QDRANT_API_KEY_FILE: /run/secrets/qdrant_api_key
       SWITCHYARD_SERVICE_TOKEN_FILE: /run/secrets/service_token
-    secrets: [knowledge_base_database_url, qdrant_api_key, service_token]
+      SWITCHYARD_ADMIN_TOKEN_FILE: /run/secrets/admin_token
+      # To have a file checked again. The emulator takes any credentials.
+      AWS_ACCESS_KEY_ID: emulator
+      AWS_SECRET_ACCESS_KEY: emulator
+    secrets: [knowledge_base_database_url, qdrant_api_key, service_token, admin_token]
     depends_on:
       postgres: { condition: service_healthy }
       qdrant: { condition: service_healthy }
+      aws-emulator: { condition: service_healthy }
     healthcheck:
       test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/ready', timeout=5)"]
       interval: 5s
