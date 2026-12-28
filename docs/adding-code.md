@@ -8,7 +8,7 @@ service. Each recipe lists the files to touch, in order. Run the repo's
 
 | The change | Repo |
 |---|---|
-| Chat API, providers, the model chain, routing, rate limits, budget enforcement, key checks | llm-gateway |
+| Chat API, providers, the model chains and their aliases, routing, rate limits, budget enforcement, key checks | llm-gateway |
 | Teams, their limits and budgets, API keys, the audit log, tenancy events | team-manager |
 | Usage events stored, spend reports, keys' last use, retention, month-to-date spend | usage-ledger |
 | The operator's web app | admin-console |

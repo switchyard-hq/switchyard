@@ -71,6 +71,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 | Per-team rate limits | P3 | llm-gateway `TestScenario_S3_NoisyNeighbourIsolated` |
 | Instant key revocation across all gateways | P4 | llm-gateway `TestScenario_S4_KeyRevokedAcrossReplicas` |
 | Clean errors when a stream breaks mid-answer | P7 | llm-gateway `TestScenario_S5_MidStreamFailureEndsCleanly` |
+| A model chain per request, picked by alias (`fast`, `smart`), with budgets held at its prices | P2, P6 | llm-gateway `TestE2E_TheModelNamesTheChain`, `TestE2E_TheBudgetCheckUsesTheNamedChain` |
 | Spend reports by team, model and day | P5 | usage-ledger `TestSpendReports_FinanceSeesEveryCallOnce` |
 | New providers by config (factory pattern) | P6 | llm-gateway `TestScenario_S7_NewProviderByConfig` |
 | Bounded failure when every provider is down | P7 | llm-gateway `TestScenario_S8_AllProvidersDown502` |
@@ -116,7 +117,7 @@ Either brings up:
 
 Passwords, the admin token and the service token are generated into `deploy/secrets/`.
 
-Create a team and a key with the admin API, then call the gateway like the OpenAI API (the `model` field is optional and ignored):
+Create a team and a key with the admin API, then call the gateway like the OpenAI API (the `model` field is optional: see [Choosing a model](#choosing-a-model)):
 
 ```sh
 ADMIN="Authorization: Bearer $(cat deploy/secrets/admin_token)"
@@ -139,6 +140,17 @@ make up-tls         # TLS at the edge on https://localhost:8443 (mkcert if insta
 
 > **Upgrading a stack from before the split?** PostgreSQL creates the per-service databases only on an empty volume. Drop the old volumes once: `docker compose -f deploy/compose.yaml down -v`, then `make up`. This deletes the old data; back it up first if you need it.
 
+### Choosing a model
+
+An app picks a model chain by sending its alias as `model`. The shipped profiles have two, `fast` (cheap, for simple work such as tagging or rewording) and `smart` (a stronger model, for work such as analysis or debugging):
+
+```sh
+curl localhost:8080/v1/chat/completions -H "Authorization: Bearer $KEY" \
+  -d '{"model":"smart","messages":[{"role":"user","content":"Find the bug in this code: ..."}]}'
+```
+
+No `model`, or a name that is no alias, takes the default chain, so an OpenAI client works with whatever model name it sends. The app decides; the gateway does not judge how hard a prompt is. Each call is held against the team's budget and charged at the prices of the chain it chose. Add or change aliases under `model_aliases` in [llm-gateway's config](https://github.com/switchyard-hq/llm-gateway#model-chains-and-aliases).
+
 ### Demo: failover
 
 With `make up-local-llm` running, `scripts/demo/failover.sh` calls the gateway, stops Ollama, calls again, and starts it:
@@ -155,10 +167,10 @@ The client sends the same request every time and never sees an error; the `X-Swi
 
 1. **Key**: the gateway hashes the bearer key and looks it up in its in-memory snapshot of team-manager's active keys. It answers 401 if the key is unknown, revoked or expired, and 503 before its first load.
 2. **Rate limit**: the team's token bucket in Valkey, shared by every replica (429 with `Retry-After`). If Valkey is down, calls are let through.
-3. **Budget**: the call's worst-case cost (the costliest chain entry at its output limit) is reserved against the team's month in Valkey (429 `budget_exceeded`).
+3. **Budget**: the call's worst-case cost (the costliest entry of the chain it takes, at its output limit) is reserved against the team's month in Valkey (429 `budget_exceeded`).
    - A month counter missing from Valkey is first seeded from usage-ledger's record of the month.
    - If Valkey is down, each replica may spend its share of what was left. When nothing is known about the team, the call gets 503 `budget_unavailable`.
-4. **Route**: the model chain, with retries, fallback and circuit breakers.
+4. **Route**: the model chain the request's `model` names, or the default one, with retries, fallback and circuit breakers.
 5. **Settle**: the reservation becomes the real cost of the entry that answered.
    - A stream settles when it ends; a broken stream is charged for what was delivered.
    - A usage event goes to Kafka topic `switchyard.usage.v1` ([contract](contracts/events/usage-event.v1.json)).
@@ -357,7 +369,7 @@ Too many chat requests end in a 5xx. Fast burn pages, slow burn warns.
 1. *Overview*: which status codes. *Gateway*: attempts by provider and outcome, and breaker states.
 2. Open a failing request's trace from a latency exemplar, or search Tempo for `{ status = error }`. Each attempt's `error.type` holds the provider's status, `timeout` or `_OTHER`.
 3. Usual causes:
-   - Every chain entry failing: a provider outage or an exhausted quota. Add or reorder entries in the gateway's `model:` chain.
+   - Every chain entry failing: a provider outage or an exhausted quota. Add or reorder entries in the gateway's chains (`model:` and `model_aliases:`).
    - `budget_unavailable` while Valkey or usage-ledger is down ([Budget store degraded](#budget-store-degraded)).
    - A new replica that has no key snapshot yet because team-manager is down.
 
