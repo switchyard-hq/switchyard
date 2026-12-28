@@ -66,7 +66,7 @@ stages:
         Authorization: "Bearer {team_key}"
         X-Request-ID: "{request_id}"
       json:
-        model: any-name-is-ignored
+        model: not-an-alias # takes the default chain
         messages: !force_format_include "{pong_messages}"
     response:
       status_code: 200
@@ -102,6 +102,50 @@ stages:
       headers:
         content-type: text/event-stream
         X-Switchyard-Provider: !anystr
+
+  - name: POST /v1/chat/completions with model fast answers on the fast chain
+    request:
+      url: "{base_url}/v1/chat/completions"
+      method: POST
+      timeout: !int "{timeout}"
+      headers:
+        Authorization: "Bearer {team_key}"
+      json:
+        model: fast
+        messages: !force_format_include "{pong_messages}"
+    response:
+      status_code: 200
+      strict:
+        - json:off
+      json:
+        object: chat.completion
+        model: !anystr
+      save:
+        json:
+          fast_model: model
+
+  - name: POST /v1/chat/completions with model smart answers on another model than fast
+    request:
+      url: "{base_url}/v1/chat/completions"
+      method: POST
+      timeout: !int "{timeout}"
+      headers:
+        Authorization: "Bearer {team_key}"
+      json:
+        model: smart
+        messages: !force_format_include "{pong_messages}"
+    response:
+      status_code: 200
+      strict:
+        - json:off
+      json:
+        object: chat.completion
+        model: !anystr
+      verify_response_with: # the models' names differ by profile; that they differ does not
+        function: tavern.helpers:validate_regex
+        extra_kwargs:
+          expression: "^(?!{fast_model}$).+"
+          in_jmespath: model
 
   - name: the operator revokes the key
     request:
