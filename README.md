@@ -199,6 +199,7 @@ Raw usage events are kept for `retention.keep` (90 days) and deleted daily; the 
 - **Overview**: this month's spend, requests and tokens, and each team's spend against its budget, flagged over 80% and over budget.
 - **Teams**: create a team; open one to change its rate limit and budget, archive it, and issue and revoke its keys. A new key is shown once, with a copy button; the console never stores it.
 - **Reports**: spend and tokens per team, model or day over any period, with a total row.
+- **Files**: the knowledge base's files, their state and why one is refused, with a button to have one checked again. Without the knowledge base, the page says it is not running.
 
 The console's own repo explains how to work on it with live reload against this stack.
 
@@ -504,7 +505,7 @@ This repo tests the assembled system:
 | Prometheus config and SLO rule tests (promtool) | `make check-observability` | yes |
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
-| The knowledge base through the edge: upload a file, ask, get its source | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
+| The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 
 CI runs all of them. Its e2e job builds the whole stack from each service's `main` with the mock provider and runs the acceptance tests through the edge.

@@ -101,3 +101,73 @@ stages:
           message: a valid API key is required
           type: invalid_request_error
           code: invalid_api_key
+
+---
+test_name: An admin finds the uploaded file and has it checked again
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  # Files are listed by key: the first one after this prefix is the upload.
+  - name: the file is listed once the worker is done with it
+    max_retries: 40
+    delay_after: 1
+    request: &the_ready_file
+      url: "{base_url}/admin/v1/knowledge/files"
+      method: GET
+      timeout: !int "{timeout}"
+      headers: &file_admin
+        Authorization: "Bearer {tavern.env_vars.SWITCHYARD_ADMIN_TOKEN}"
+      params:
+        status: ready
+        after: knowledge/shared/acceptance-leave
+        limit: 1
+    response: &is_listed
+      status_code: 200
+      strict:
+        - json:off
+      json:
+        files:
+          - key: knowledge/shared/acceptance-leave-policy.md
+            status: ready
+            reason: null
+            passages: !anyint
+      save:
+        json:
+          file_id: files[0].id
+
+  - name: the admin has it checked again
+    request:
+      url: "{base_url}/admin/v1/knowledge/files/{file_id}/check-again"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *file_admin
+    response:
+      status_code: 202
+
+  - name: it is ready again
+    max_retries: 40
+    delay_after: 1
+    request: *the_ready_file
+    response: *is_listed
+
+---
+test_name: The file list needs the admin token
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  - name: a list request without a token
+    request:
+      url: "{base_url}/admin/v1/knowledge/files"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 401
+      strict:
+        - json:off
+      json:
+        error:
+          code: unauthorized
