@@ -40,7 +40,7 @@ stages:
         json:
           team_key: key
 
-  - name: POST /v1/chat/completions is refused (tools are not supported)
+  - name: POST /v1/chat/completions is refused (a tool needs a name)
     max_retries: 10 # a new key reaches the gateway within about a second
     delay_after: 0.2
     request:
@@ -88,7 +88,7 @@ stages:
           code: invalid_request
           message: !anystr
 
-  - name: POST /v1/chat/completions is refused (the tool role is not supported)
+  - name: POST /v1/chat/completions is refused (a tool result needs a call)
     request:
       url: "{base_url}/v1/chat/completions"
       method: POST

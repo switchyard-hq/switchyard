@@ -147,6 +147,64 @@ stages:
           expression: "^(?!{fast_model}$).+"
           in_jmespath: model
 
+  - name: POST /v1/chat/completions with a tool answers with a call to it
+    request:
+      url: "{base_url}/v1/chat/completions"
+      method: POST
+      timeout: !int "{timeout}"
+      headers:
+        Authorization: "Bearer {team_key}"
+      json:
+        tools: !force_format_include "{weather_tools}"
+        messages:
+          - !force_format_include "{weather_question}"
+    response:
+      status_code: 200
+      strict:
+        - json:off
+      json:
+        choices:
+          - message:
+              role: assistant
+              tool_calls:
+                - id: !anystr
+                  type: function
+                  function: { name: get_weather, arguments: !anystr }
+            finish_reason: tool_calls
+      save:
+        json:
+          tool_call: choices[0].message.tool_calls[0]
+          tool_call_id: choices[0].message.tool_calls[0].id
+
+  - name: POST /v1/chat/completions with the tool's result answers in text
+    request:
+      url: "{base_url}/v1/chat/completions"
+      method: POST
+      timeout: !int "{timeout}"
+      headers:
+        Authorization: "Bearer {team_key}"
+      json:
+        tools: !force_format_include "{weather_tools}"
+        messages:
+          - !force_format_include "{weather_question}"
+          - role: assistant
+            content: null
+            tool_calls:
+              - !force_format_include "{tool_call}" # as it came, extra_content included
+          - role: tool
+            tool_call_id: "{tool_call_id}"
+            content: 15 degrees and rain
+    response:
+      status_code: 200
+      strict:
+        - json:off
+      json:
+        choices:
+          - message:
+              role: assistant
+              content: !re_search "15"
+            finish_reason: stop
+
   - name: the operator revokes the key
     request:
       url: "{base_url}/admin/v1/keys/{key_id}/revoke"
