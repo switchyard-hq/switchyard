@@ -236,6 +236,7 @@ services:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
+    secrets: [qdrant_api_key] # to read Qdrant's metrics
     ports:
       - "127.0.0.1:9090:9090"
     healthcheck:
@@ -401,6 +402,7 @@ secrets:
   team_manager_database_url: { file: secrets/team_manager_database_url }
   usage_ledger_database_url: { file: secrets/usage_ledger_database_url }
   admin_token: { file: secrets/admin_token }
+  qdrant_api_key: { file: secrets/qdrant_api_key }
   service_token: { file: secrets/service_token }
   valkey_password: { file: secrets/valkey_password }
   valkey_users_acl: { file: secrets/valkey_users.acl }
