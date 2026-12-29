@@ -2,7 +2,7 @@
 
 The local stack imitates S3 and SQS. This guide sets up the real ones: a bucket for the files, a queue that hears of every change, a queue for messages that keep failing, and the least permissions each process can work with. Where the containers run (ECS, EKS or a server) is up to you.
 
-You need the AWS CLI, signed in to an account where you may create S3, SQS and IAM resources. All of it is in one template, [`deploy/aws/knowledge-base.yaml`](../deploy/aws/knowledge-base.yaml). `make check-aws` checks the template, and it has been created in an emulator, but not yet in a real account: try it in a test account first.
+You need the AWS CLI, signed in to an account where you may create S3, SQS, KMS and IAM resources. All of it is in one template, [`deploy/aws/knowledge-base.yaml`](../deploy/aws/knowledge-base.yaml). `make check-aws` checks the template, and it has been created in an emulator, but not yet in a real account: try it in a test account first.
 
 ## Before you start
 
@@ -22,7 +22,9 @@ aws cloudformation describe-stacks --stack-name switchyard-knowledge \
   --query 'Stacks[0].Outputs[].[OutputKey,OutputValue]' --output table
 ```
 
-The bucket is private, encrypted and versioned, refuses unencrypted connections, and stays if the stack is deleted.
+The bucket is private, versioned and encrypted with a key of its own, refuses unencrypted connections, and stays if the stack is deleted, as does the key. A second bucket, `<bucket>-access-log`, records for a year who read and wrote which file. The key costs about a dollar a month.
+
+Whoever uploads files needs `s3:PutObject` on their folder, and `kms:GenerateDataKey` and `kms:Decrypt` on the key (output `FilesKeyArn`).
 
 ## 2. Give each process its permissions
 

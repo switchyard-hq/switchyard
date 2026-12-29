@@ -9,7 +9,7 @@ Parameters:
   BucketName:
     Type: String
     Description: The bucket's name, unique in all of AWS.
-    AllowedPattern: "[a-z0-9][a-z0-9-]{1,61}[a-z0-9]"
+    AllowedPattern: "[a-z0-9][a-z0-9-]{1,50}[a-z0-9]" # leaves room for -access-log
   QueueName:
     Type: String
     Description: The queue's name; the failed-message queue's ends in -failed.
@@ -58,19 +58,91 @@ Resources:
               ArnLike: { "aws:SourceArn": !Sub "arn:${AWS::Partition}:s3:::${BucketName}" }
               StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
 
+  # The files' own key: reading one takes leave to use the key as well as the
+  # bucket. It stays when the stack is deleted, or the files would be lost.
+  FilesKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Encrypts the files of the Switchyard knowledge base.
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RolesOfThisAccountDecide
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: kms:*
+            Resource: "*"
+
+  # Who read and wrote which file. S3 cannot write its logs to a bucket with a
+  # key of its own.
+  AccessLogBucket:
+    Type: AWS::S3::Bucket # NOSONAR - logging the log bucket would never end
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${BucketName}-access-log"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: forget-old-logs
+            Status: Enabled
+            ExpirationInDays: 365
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+
+  AccessLogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AccessLogBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BucketLogsAccess
+            Effect: Allow
+            Principal: { Service: logging.s3.amazonaws.com }
+            Action: s3:PutObject
+            Resource: !Sub "${AccessLogBucket.Arn}/*"
+            Condition:
+              ArnLike: { "aws:SourceArn": !Sub "arn:${AWS::Partition}:s3:::${BucketName}" }
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt AccessLogBucket.Arn, !Sub "${AccessLogBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
   # The only thing to back up: everything else is rebuilt from it. It stays
   # when the stack is deleted.
   Bucket:
     Type: AWS::S3::Bucket
-    DependsOn: QueuePolicy # S3 checks that it may send when the notification is set
+    # S3 checks that it may send when the notification is set.
+    DependsOn: [QueuePolicy, AccessLogBucketPolicy]
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       BucketName: !Ref BucketName
       VersioningConfiguration: { Status: Enabled }
+      LoggingConfiguration: { DestinationBucketName: !Ref AccessLogBucket }
       BucketEncryption:
         ServerSideEncryptionConfiguration:
-          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt FilesKey.Arn
+            BucketKeyEnabled: true # far fewer paid calls to the key
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         BlockPublicPolicy: true
@@ -143,6 +215,9 @@ Resources:
             Action: s3:GetObject
             Resource: !Sub "${Bucket.Arn}/knowledge/*"
           - Effect: Allow
+            Action: kms:Decrypt
+            Resource: !GetAtt FilesKey.Arn
+          - Effect: Allow
             Action:
               - sqs:ReceiveMessage
               - sqs:DeleteMessage
@@ -151,6 +226,9 @@ Resources:
             Resource: !GetAtt Queue.Arn
 
 Outputs:
+  FilesKeyArn:
+    Description: Whoever uploads files needs kms:GenerateDataKey and kms:Decrypt on this key.
+    Value: !GetAtt FilesKey.Arn
   Bucket:
     Description: aws.bucket in the knowledge base's config.
     Value: !Ref Bucket
