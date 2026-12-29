@@ -85,3 +85,22 @@ groups:
         expr: sum by (team, direction) (rate(switchyard_tokens_total[5m]))
       - record: team:switchyard_cost_dollars:increase1h
         expr: sum by (team) (increase(switchyard_cost_micros_total[1h])) / 1e6
+
+  - name: switchyard-knowledge
+    rules:
+      # Files the workers have finished, whatever the outcome; one that failed
+      # is tried again, so it is not finished.
+      - record: result:switchyard_knowledge_files_done:increase10m
+        expr: sum by (result) (increase(switchyard_knowledge_file_duration_seconds_count{result!="failed"}[10m]))
+      # Messages that wait while no file gets done: a dead worker, or one that
+      # fails every time. A long queue that moves has no value here. The api
+      # counts the messages, so this holds without any worker.
+      - record: switchyard_knowledge_queue:stuck_messages
+        expr: |
+          max(sum by (instance) (switchyard_knowledge_queue_messages{state=~"waiting|in_work"})) > 0
+          unless sum(result:switchyard_knowledge_files_done:increase10m) > 0
+      # The share of questions answered with a 5xx; no value without questions.
+      - record: switchyard_knowledge_question_errors:ratio_rate5m
+        expr: |
+          (sum(rate(switchyard_http_requests_total{route="/v1/knowledge/query",status=~"5.."}[5m])) or vector(0))
+          / sum(rate(switchyard_http_requests_total{route="/v1/knowledge/query"}[5m]))

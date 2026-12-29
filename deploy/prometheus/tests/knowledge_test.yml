@@ -1,0 +1,85 @@
+# promtool unit tests of the knowledge base's recording rules (make check-observability).
+
+rule_files:
+  - ../rules/switchyard.yml
+
+evaluation_interval: 1m
+fuzzy_compare: true # ratios are floats
+
+tests:
+  # No worker at all, three messages waiting: stuck.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_knowledge_queue_messages{state="waiting",instance="a"}'
+        values: '3x30'
+      - series: 'switchyard_knowledge_queue_messages{state="in_work",instance="a"}'
+        values: '0x30'
+    promql_expr_test:
+      - expr: switchyard_knowledge_queue:stuck_messages
+        eval_time: 20m
+        exp_samples:
+          - labels: 'switchyard_knowledge_queue:stuck_messages'
+            value: 3
+
+  # A worker that fails every time: its message is always in work, never done.
+  # Two api replicas report the same queue, which must not count twice.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_knowledge_queue_messages{state="in_work",instance="a"}'
+        values: '1x30'
+      - series: 'switchyard_knowledge_queue_messages{state="in_work",instance="b"}'
+        values: '1x30'
+      - series: 'switchyard_knowledge_file_duration_seconds_count{result="ready",instance="w"}'
+        values: '7x30'
+      - series: 'switchyard_knowledge_file_duration_seconds_count{result="failed",instance="w"}'
+        values: '0+1x30'
+    promql_expr_test:
+      - expr: switchyard_knowledge_queue:stuck_messages
+        eval_time: 20m
+        exp_samples:
+          - labels: 'switchyard_knowledge_queue:stuck_messages'
+            value: 1
+
+  # A long queue that moves is busy, not stuck; until minute 15, when the
+  # worker stops. Ten minutes later no finished file is left in the window.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_knowledge_queue_messages{state="waiting",instance="a"}'
+        values: '900x40'
+      - series: 'switchyard_knowledge_file_duration_seconds_count{result="ready",instance="w"}'
+        values: '0+5x15 75x25'
+    promql_expr_test:
+      - expr: switchyard_knowledge_queue:stuck_messages
+        eval_time: 15m
+        exp_samples: []
+      - expr: switchyard_knowledge_queue:stuck_messages
+        eval_time: 27m
+        exp_samples:
+          - labels: 'switchyard_knowledge_queue:stuck_messages'
+            value: 900
+
+  # An empty queue is never stuck, and what failed for good is another alert's.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_knowledge_queue_messages{state="waiting",instance="a"}'
+        values: '0x30'
+      - series: 'switchyard_knowledge_queue_messages{state="failed",instance="a"}'
+        values: '4x30'
+    promql_expr_test:
+      - expr: switchyard_knowledge_queue:stuck_messages
+        eval_time: 20m
+        exp_samples: []
+
+  # One question in ten answered with a 503.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_http_requests_total{route="/v1/knowledge/query",status="200",instance="a"}'
+        values: '0+9x30'
+      - series: 'switchyard_http_requests_total{route="/v1/knowledge/query",status="503",instance="a"}'
+        values: '0+1x30'
+    promql_expr_test:
+      - expr: switchyard_knowledge_question_errors:ratio_rate5m
+        eval_time: 20m
+        exp_samples:
+          - labels: 'switchyard_knowledge_question_errors:ratio_rate5m'
+            value: 0.1
