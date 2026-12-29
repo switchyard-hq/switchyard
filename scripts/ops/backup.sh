@@ -3,7 +3,8 @@
 # backups/<database>-<UTC time>.dump, in pg_dump's custom format:
 # compressed, and restorable table by table with scripts/ops/restore.sh.
 # team_manager holds teams, keys, the audit log and the outbox;
-# usage_ledger the usage events and their daily totals.
+# usage_ledger the usage events and their daily totals. The knowledge base's
+# database is left out: it is rebuilt from the files (make check-knowledge).
 #
 # Usage: scripts/ops/backup.sh            (the stack must be up: make up)
 # Env:   DATABASES (default "team_manager usage_ledger"),

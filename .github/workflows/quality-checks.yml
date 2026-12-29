@@ -62,12 +62,14 @@ jobs:
           persist-credentials: false
       - name: Check the Compose file with every override
         run: make check-deploy
+      - name: Check the knowledge base's AWS template
+        run: make check-aws
       - name: Check the shell scripts with ShellCheck
         run: |
           docker run --rm -v "$PWD:/mnt" -w /mnt "koalaman/shellcheck:${SHELLCHECK_VERSION}" \
             scripts/ops/*.sh scripts/demo/*.sh deploy/postgres/*.sh
 
-  # The SLO recording rules, unit-tested with promtool.
+  # The recording rules, unit-tested with promtool.
   unit-tests:
     needs: detect-changes
     if: needs.detect-changes.outputs.code == 'true'
@@ -78,7 +80,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the Prometheus config and unit-test the SLO rules
+      - name: Check the Prometheus config and unit-test the recording rules
         run: make check-observability
       - name: Unit-test the shell scripts, with coverage
         run: make test-scripts
