@@ -229,6 +229,15 @@ docker compose -f deploy/compose.yaml start team-manager
 
 The restore replaces that database's contents in one transaction. For usage-ledger, stop and start `usage-ledger` instead.
 
+**The knowledge base has no database backup:** its passages and file records are rebuilt from the files in its bucket, so the bucket is what to back up. In AWS, versioning does that ([the AWS guide](docs/aws-knowledge-base.md)); the local emulator keeps files in memory only. `make check-knowledge` has every file processed again, and files stay searchable meanwhile. It also takes out every file the bucket no longer holds: after `make down`, upload your files again first. If its database is lost, delete Qdrant's data too, or old text could stay in it:
+
+```sh
+compose="docker compose -f deploy/compose.yaml -f deploy/compose.knowledge-base.yaml"
+$compose rm --stop --force knowledge-base-api knowledge-base-worker qdrant
+docker volume rm switchyard_qdrant-data
+make up-knowledge-base check-knowledge
+```
+
 **A new PostgreSQL major version** (18 to 19 came in `8bbcc24`) cannot open the old version's files, so its data moves by dump and restore:
 
 ```sh
@@ -273,7 +282,7 @@ Secrets never go in config files, images or git. Each service reads them at star
 The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, with no collector, and keeps seven days of each signal:
 
 - Each service sends traces and logs over OTLP straight to Tempo and Loki, as its own `service.name`.
-- Prometheus scrapes `/metrics` from every replica of every service (one job per service) and from the exporters: PostgreSQL, Valkey, Kafka and cAdvisor.
+- Prometheus scrapes `/metrics` from every replica of every service (one job per service) and from the exporters: PostgreSQL, Valkey, Kafka and cAdvisor. With the knowledge base, it also scrapes its two processes and Qdrant. The knowledge base sends no traces or logs yet: read its logs with `docker compose logs`.
 
 | What | Where |
 |---|---|
@@ -290,6 +299,7 @@ The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, w
 | gateway | calls by team, provider latency and attempts, fallbacks, breakers, tokens, spend, refusals |
 | control plane | team-manager's admin API and outbox, and the gateways' key snapshots |
 | ledger | usage-ledger's consumer lag, stored events, store time, retention |
+| knowledge base | files waiting, processed, refused and failed; questions, and where their time goes; Qdrant |
 | infrastructure | containers, PostgreSQL, Valkey, Kafka, each service's Go runtime |
 
 **Following one request.** Every signal carries the trace ID, and a trace crosses services:
@@ -306,6 +316,7 @@ The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, w
 | llm-gateway | `gateway_overhead_seconds`, `requests_total{team,provider,model,status}`, `request_duration_seconds{provider}`, `tokens_total`, `provider_attempts_total{provider,outcome}`, `fallbacks_total`, `breaker_state{provider}`, `ratelimit_rejections_total`, `ratelimit_errors_total`, `budget_rejections_total{team,reason}`, `budget_used_ratio{team}`, `budget_degraded`, `policy_active_keys`, `policy_snapshot_age_seconds`, `usage_events_dropped_total` |
 | team-manager | `outbox_events_published_total`, `outbox_publish_failures_total`, `admin_auth_failures_total` |
 | usage-ledger | `cost_micros_total{team,provider}`, `ledger_events_total{result}`, `ledger_store_errors_total`, `ledger_store_duration_seconds`, `ledger_retention_deleted_total`, `ledger_retention_runs_total{result}`, `admin_auth_failures_total` |
+| knowledge-base | `knowledge_queue_messages{state}`, `knowledge_queue_up`, `knowledge_files{status}`, `knowledge_file_duration_seconds{result}`, `knowledge_questions_total{result}`, `knowledge_search_duration_seconds`, `knowledge_model_duration_seconds`, `policy_snapshot_age_seconds` |
 
 Kafka consumer lag comes from kafka-exporter (`kafka_consumergroup_lag{consumergroup="switchyard-ledger"}`). Recording rules in `deploy/prometheus/rules/` precompute what dashboards and alerts read.
 
@@ -334,7 +345,8 @@ Each SLO is alerted on by burn rate, how fast the error budget is being spent:
 - outbox publish failures, or a stale key snapshot;
 - admin login failures;
 - failed retention;
-- PostgreSQL, Valkey or Kafka down.
+- the knowledge base's queue stuck or unreadable, files that failed for good, or questions failing;
+- PostgreSQL, Valkey, Kafka or Qdrant down.
 
 They all go to one webhook:
 
@@ -358,7 +370,7 @@ Each alert links here. Open the dashboard named in each runbook, then use traces
 
 ### Switchyard down
 
-A replica of llm-gateway, team-manager or usage-ledger has not answered Prometheus for 2 minutes. The alert names the service (`job`). The other gateway replica keeps serving.
+A replica of llm-gateway, team-manager, usage-ledger or the knowledge base has not answered Prometheus for 2 minutes. The alert names the service (`job`). The other gateway replica keeps serving.
 
 1. Run `compose ps <service>` and `compose logs --tail=100 <service>`. Look for:
    - a crash;
@@ -477,17 +489,56 @@ usage-ledger's daily deletion of raw usage events older than `retention.keep` fa
 1. In Loki: `{service_name="usage-ledger"} |= "usage retention failed"` gives the error. Usually PostgreSQL.
 2. It runs again at the next interval and when the service starts.
 
+### Knowledge queue stuck
+
+Changed files wait in the queue, and for 10 minutes none got done. Questions are still answered, but from the files as they were: **a file deleted because it should not be there can still be found.** A long queue that moves does not raise this.
+
+1. Open the *knowledge base* dashboard. *Files processed / min* shows which case it is:
+   - **Nothing at all:** the worker is down or hangs. Run `compose ps -a knowledge-base-worker` and `compose logs --tail=100 knowledge-base-worker`, fix what it says, then `compose up -d knowledge-base-worker`.
+   - **Only `failed`:** the worker runs but every file breaks. The log names the error; usually PostgreSQL, Qdrant or S3 is down ([Dependency down](#dependency-down)).
+   - **Neither, and one file is being processed:** a text file of many megabytes can take over 10 minutes. Let it finish.
+2. The queue then empties by itself. If it is long, run more workers: `compose up -d --scale knowledge-base-worker=3`.
+3. Files may have failed for good meanwhile: see [Knowledge files failed](#knowledge-files-failed).
+
+These commands need both Compose files: `docker compose -f deploy/compose.yaml -f deploy/compose.knowledge-base.yaml ...`.
+
+### Knowledge files failed
+
+Files failed five times and are not tried again. Search misses them, or shows their old text. An outage of more than about 5 minutes does this to every file changed during it.
+
+1. In the console, *Files* with status *failed* lists them. The worker's log says why (`message failed`).
+2. Fix the cause. For one file, press *Check again*. For all, run `make check-knowledge` (in AWS, see [the guide](docs/aws-knowledge-base.md#when-files-failed)).
+3. The alert ends when the failed-message queue is empty. `make check-knowledge` empties it; *Check again* does not.
+
+### Knowledge queue unreadable
+
+The knowledge base's api cannot ask SQS how long the queues are. Nobody would notice a stuck queue, so treat it as one.
+
+1. The api's log has `queue lengths not read` with the error. `AccessDenied`: its role lacks `sqs:GetQueueAttributes` on one of the two queues. A connection error: SQS (locally `aws-emulator`) is unreachable.
+2. Check `aws.queue_url` and `aws.failed_queue_url` in its config.
+
+### Knowledge questions failing
+
+Over 5% of the questions got a 5xx. A 429 from a team's limits does not count, and neither does "I can't find this".
+
+1. The *Questions by status* panel tells them apart:
+   - **503:** PostgreSQL, Qdrant or the gateway is down ([Dependency down](#dependency-down)), or no key snapshot has been loaded yet. The api's log names it (`dependency unavailable`).
+   - **502:** the model did not answer in the form asked for, twice. Try another model alias.
+   - **500:** a bug. The log has the error's type and where it was raised, never the question.
+2. If the *model* line of *Where the time goes* has risen as well, look at the *gateway* dashboard.
+
 ### Dependency down
 
-PostgreSQL, Valkey or Kafka, or its exporter, is not answering.
+PostgreSQL, Valkey, Kafka or Qdrant, or its exporter, is not answering.
 
 | Down | Effect |
 |---|---|
 | PostgreSQL | admin API errors; team-manager and usage-ledger report not ready; gateways keep their last key snapshot; the ledger waits and lags |
 | Valkey | rate limits let calls through; budgets degraded ([Budget store degraded](#budget-store-degraded)) |
 | Kafka | usage events buffer, then drop; tenancy events wait in the outbox (keys reload every 30s instead); the ledger stops |
+| Qdrant | the knowledge base answers questions with 503; files fail and are tried again ([Knowledge files failed](#knowledge-files-failed)) |
 
-1. Run `compose ps` and `compose logs --tail=100 <postgres|valkey|kafka>`. If only the exporter is down (`up{job="postgres"}` is 0 but the database answers), restart the exporter.
+1. Run `compose ps` and `compose logs --tail=100 <postgres|valkey|kafka|qdrant>`. If only the exporter is down (`up{job="postgres"}` is 0 but the database answers), restart the exporter.
 2. Run `compose up -d <dependency>`. The services reconnect by themselves. For PostgreSQL data loss, see [Backup and restore](#backup-and-restore).
 
 ## Testing
@@ -502,7 +553,8 @@ This repo tests the assembled system:
 | Level | Command | Needs Docker |
 |---|---|---|
 | Compose file with every override | `make check-deploy` | no |
-| Prometheus config and SLO rule tests (promtool) | `make check-observability` | yes |
+| The knowledge base's AWS template (cfn-lint) | `make check-aws` | yes |
+| Prometheus config and recording rule tests (promtool) | `make check-observability` | yes |
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
@@ -523,10 +575,12 @@ deploy/postgres/              creates each service's database and role on first 
 deploy/prometheus/            scrape config, recording rules and their tests
 deploy/grafana/               dashboards, data sources and alerts
 deploy/loki/, deploy/tempo/   log and trace storage
+deploy/aws/                   the knowledge base's AWS template, and what sets up the local emulator
 scripts/ops/                  backup and restore, per database
 scripts/demo/                 the failover demo (make up-local-llm)
 tests/acceptance/             YAML acceptance tests through the edge, and their per-environment configs
 tests/scripts/                the shell scripts' unit tests (bats) and the image that runs them under kcov
+docs/aws-knowledge-base.md    running the knowledge base on AWS's S3 and SQS
 docs/adding-code.md           where a change goes: which repo, and the recipes inside a service
 ```
 

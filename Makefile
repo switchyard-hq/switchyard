@@ -20,6 +20,8 @@ PROMETHEUS_IMAGE ?= prom/prometheus:v3.17.0
 # Where the acceptance tests point: tests/acceptance/config/configuration-$(ENV).yaml.
 ENV            ?= local
 TAVERN_VERSION ?= 4.0.2
+# Checks the CloudFormation template in deploy/aws.
+CFN_LINT_VERSION ?= 1.64.0
 # What test-acceptance runs: everything but the optional knowledge base's tests.
 ACCEPTANCE_TESTS ?= --ignore=knowledge-base
 # The shell scripts' unit tests (bats) run under kcov in this image (tests/scripts/Dockerfile).
@@ -28,15 +30,15 @@ SCRIPT_TEST_IMAGE ?= switchyard-script-tests
 COMPOSE = docker compose -f deploy/compose.yaml
 OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml compose.knowledge-base.yaml
 
-.PHONY: help all repos check-deploy check-observability test-scripts docker \
-	up up-mock-llm up-local-llm up-tls up-knowledge-base upload-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base
+.PHONY: help all repos check-deploy check-aws check-observability test-scripts docker \
+	up up-mock-llm up-local-llm up-tls up-knowledge-base upload-knowledge check-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base
 
 # ---- Everyday ---------------------------------------------------------------
 
 help: ## List the targets.
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
 
-all: check-deploy check-observability test-scripts ## Every check a PR needs that runs without a stack.
+all: check-deploy check-aws check-observability test-scripts ## Every check a PR needs that runs without a stack.
 
 repos: ## Clone the service repos beside this one, where the stack builds them from; pull those already there.
 	@for repo in $(SERVICE_REPOS); do \
@@ -52,6 +54,10 @@ check-deploy: secrets ## Check the Compose file with every override.
 		$(COMPOSE) -f "deploy/$$override" config --quiet && echo "deploy/$$override: ok" || exit 1; \
 	done
 
+check-aws: ## Check the knowledge base's AWS template (cfn-lint, in Docker).
+	MSYS_NO_PATHCONV=1 docker run --rm -v "$(CURDIR)/deploy/aws:/aws:ro" python:3.13-slim sh -c \
+		'pip install -q --root-user-action=ignore cfn-lint==$(CFN_LINT_VERSION) && cfn-lint /aws/knowledge-base.yaml && echo "deploy/aws/knowledge-base.yaml: ok"'
+
 test-scripts: ## Unit-test the shell scripts (bats, in Docker), with line coverage for SonarQube in coverage/scripts (kcov).
 	# SQL inside a script is not shell: the tests check its text, and kcov must not count it.
 	docker build --quiet --tag $(SCRIPT_TEST_IMAGE) tests/scripts >/dev/null
@@ -62,11 +68,12 @@ test-scripts: ## Unit-test the shell scripts (bats, in Docker), with line covera
 	# SonarQube matches report paths to files from the repo root.
 	sed 's|path="/repo/|path="|' coverage/scripts/bats.*/sonarqube.xml > coverage/scripts/sonarqube.xml
 
-check-observability: ## Check the Prometheus config and recording rules, and unit-test the SLO rules (promtool, in Docker).
+check-observability: ## Check the Prometheus config and unit-test the recording rules (promtool, in Docker).
+	# promtool wants the Qdrant key's file to be there; an empty one will do.
 	MSYS_NO_PATHCONV=1 docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" \
-		$(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
+		-v /dev/null:/run/secrets/qdrant_api_key:ro $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 	MSYS_NO_PATHCONV=1 docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" \
-		-w /etc/prometheus/tests $(PROMETHEUS_IMAGE) test rules slo_test.yml
+		-w /etc/prometheus/tests $(PROMETHEUS_IMAGE) test rules slo_test.yml knowledge_test.yml
 
 docker: ## Build the edge image; fail if it is over IMAGE_MAX_MB.
 	docker build -t $(IMAGE) -f deploy/docker/edge.Dockerfile .
@@ -100,6 +107,11 @@ upload-knowledge: ## Put a file in the knowledge base: FILE=handbook.md TO=share
 		'import sys, boto3; boto3.client("s3").put_object(Bucket="switchyard-knowledge", Key=sys.argv[1], Body=sys.stdin.buffer.read())' \
 		"knowledge/$(TO)/$(notdir $(FILE))" < "$(FILE)"
 	@echo "uploaded knowledge/$(TO)/$(notdir $(FILE))"
+
+check-knowledge: ## Have every file in the knowledge base processed again, and take out those no longer in the bucket.
+	@MSYS_NO_PATHCONV=1 $(COMPOSE) -f deploy/compose.knowledge-base.yaml exec -T aws-emulator python -c \
+		'import boto3; sqs = boto3.client("sqs"); sqs.purge_queue(QueueUrl=sqs.get_queue_url(QueueName="knowledge-files-failed")["QueueUrl"])'
+	@MSYS_NO_PATHCONV=1 $(COMPOSE) -f deploy/compose.knowledge-base.yaml exec -T knowledge-base-worker python -m knowledge_base check-all
 
 certs: ## Write a local TLS certificate for the edge to deploy/certs/ (git-ignored): mkcert if installed, else self-signed.
 	@mkdir -p deploy/certs

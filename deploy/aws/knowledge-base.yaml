@@ -1,0 +1,246 @@
+# What the knowledge base needs in an AWS account: the bucket files are
+# dropped in, the queue it reports changes to, the queue for messages that
+# keep failing, and the least each process may do. docs/aws-knowledge-base.md
+# explains how to create it; make check-aws checks it.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: The Switchyard knowledge base's bucket, queues and permissions.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: The bucket's name, unique in all of AWS.
+    AllowedPattern: "[a-z0-9][a-z0-9-]{1,50}[a-z0-9]" # leaves room for -access-log
+  QueueName:
+    Type: String
+    Description: The queue's name; the failed-message queue's ends in -failed.
+    Default: knowledge-files
+    AllowedPattern: "[A-Za-z0-9_-]{1,73}"
+  OldVersionDays:
+    Type: Number
+    Description: How long a replaced or deleted file can still be brought back.
+    Default: 30
+    MinValue: 1
+
+Resources:
+  # Where a message goes after its fifth failure. Anything in here raises an alert.
+  FailedQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${QueueName}-failed"
+      MessageRetentionPeriod: 1209600 # 14 days, the longest there is
+      SqsManagedSseEnabled: true
+
+  Queue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Ref QueueName
+      MessageRetentionPeriod: 1209600
+      VisibilityTimeout: 60 # the worker sets its own (aws.hold_seconds)
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt FailedQueue.Arn
+        maxReceiveCount: 5
+
+  # Only this bucket, of this account, may report to the queue.
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Queue]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BucketReportsChanges
+            Effect: Allow
+            Principal: { Service: s3.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt Queue.Arn
+            Condition:
+              ArnLike: { "aws:SourceArn": !Sub "arn:${AWS::Partition}:s3:::${BucketName}" }
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+
+  # The files' own key: reading one takes leave to use the key as well as the
+  # bucket. It stays when the stack is deleted, or the files would be lost.
+  FilesKey:
+    Type: AWS::KMS::Key
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: Encrypts the files of the Switchyard knowledge base.
+      EnableKeyRotation: true
+      KeyPolicy:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RolesOfThisAccountDecide
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: kms:*
+            Resource: "*"
+
+  # Who read and wrote which file. S3 cannot write its logs to a bucket with a
+  # key of its own.
+  AccessLogBucket:
+    Type: AWS::S3::Bucket # NOSONAR - logging the log bucket would never end
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${BucketName}-access-log"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      VersioningConfiguration: { Status: Enabled }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: forget-old-logs
+            Status: Enabled
+            ExpirationInDays: 365
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+
+  AccessLogBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref AccessLogBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BucketLogsAccess
+            Effect: Allow
+            Principal: { Service: logging.s3.amazonaws.com }
+            Action: s3:PutObject
+            Resource: !Sub "${AccessLogBucket.Arn}/*"
+            Condition:
+              ArnLike: { "aws:SourceArn": !Sub "arn:${AWS::Partition}:s3:::${BucketName}" }
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt AccessLogBucket.Arn, !Sub "${AccessLogBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # The only thing to back up: everything else is rebuilt from it. It stays
+  # when the stack is deleted.
+  Bucket:
+    Type: AWS::S3::Bucket
+    # S3 checks that it may send when the notification is set.
+    DependsOn: [QueuePolicy, AccessLogBucketPolicy]
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref BucketName
+      VersioningConfiguration: { Status: Enabled }
+      LoggingConfiguration: { DestinationBucketName: !Ref AccessLogBucket }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt FilesKey.Arn
+            BucketKeyEnabled: true # far fewer paid calls to the key
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: forget-old-versions
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: !Ref OldVersionDays }
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt Queue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - { Name: prefix, Value: knowledge/ }
+          - Event: s3:ObjectRemoved:*
+            Queue: !GetAtt Queue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - { Name: prefix, Value: knowledge/ }
+
+  BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: EncryptedConnectionsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource: [!GetAtt Bucket.Arn, !Sub "${Bucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # Attach each to the role its process runs as.
+  ApiPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: The knowledge base's api - have files checked again, and watch the queues.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sqs:SendMessage
+            Resource: !GetAtt Queue.Arn
+          - Effect: Allow
+            Action: sqs:GetQueueAttributes
+            Resource: [!GetAtt Queue.Arn, !GetAtt FailedQueue.Arn]
+
+  WorkerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: The knowledge base's worker - read files and take messages; send them for check-all.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: s3:ListBucket # without it S3 calls a missing file forbidden
+            Resource: !GetAtt Bucket.Arn
+          - Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "${Bucket.Arn}/knowledge/*"
+          - Effect: Allow
+            Action: kms:Decrypt
+            Resource: !GetAtt FilesKey.Arn
+          - Effect: Allow
+            Action:
+              - sqs:ReceiveMessage
+              - sqs:DeleteMessage
+              - sqs:ChangeMessageVisibility
+              - sqs:SendMessage
+            Resource: !GetAtt Queue.Arn
+
+Outputs:
+  FilesKeyArn:
+    Description: Whoever uploads files needs kms:GenerateDataKey and kms:Decrypt on this key.
+    Value: !GetAtt FilesKey.Arn
+  Bucket:
+    Description: aws.bucket in the knowledge base's config.
+    Value: !Ref Bucket
+  QueueUrl:
+    Description: aws.queue_url in the knowledge base's config.
+    Value: !Ref Queue
+  FailedQueueUrl:
+    Description: aws.failed_queue_url in the knowledge base's config.
+    Value: !Ref FailedQueue
+  ApiPolicyArn:
+    Description: Attach to the api's role.
+    Value: !Ref ApiPolicy
+  WorkerPolicyArn:
+    Description: Attach to the worker's role.
+    Value: !Ref WorkerPolicy

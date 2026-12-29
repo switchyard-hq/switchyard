@@ -276,7 +276,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (datname, state) (pg_stat_activity_count{datname=~\"team_manager|usage_ledger\"})",
+          "expr": "sum by (datname, state) (pg_stat_activity_count{datname=~\"team_manager|usage_ledger|knowledge_base\"})",
           "legendFormat": "{{datname}} {{state}}",
           "datasource": {
             "type": "prometheus",
@@ -328,7 +328,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (datname) (rate(pg_stat_database_xact_commit{datname=~\"team_manager|usage_ledger\"}[5m]))",
+          "expr": "sum by (datname) (rate(pg_stat_database_xact_commit{datname=~\"team_manager|usage_ledger|knowledge_base\"}[5m]))",
           "legendFormat": "{{datname}} commits",
           "datasource": {
             "type": "prometheus",
@@ -338,7 +338,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum by (datname) (rate(pg_stat_database_xact_rollback{datname=~\"team_manager|usage_ledger\"}[5m]))",
+          "expr": "sum by (datname) (rate(pg_stat_database_xact_rollback{datname=~\"team_manager|usage_ledger|knowledge_base\"}[5m]))",
           "legendFormat": "{{datname}} rollbacks",
           "datasource": {
             "type": "prometheus",

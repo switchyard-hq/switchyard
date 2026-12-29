@@ -19,7 +19,7 @@ groups:
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: prometheus
             model:
-              expr: "up{job=~\"llm-gateway|team-manager|usage-ledger\"} == 0"
+              expr: "up{job=~\"llm-gateway|team-manager|usage-ledger|knowledge-base-api|knowledge-base-worker\"} == 0"
               instant: true
           - refId: firing
             datasourceUid: __expr__
@@ -470,4 +470,119 @@ groups:
           severity: critical
         annotations:
           summary: "Kafka (or its exporter) is not answering."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#dependency-down
+      - uid: knowledge-queue-stuck
+        title: Knowledge queue stuck
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "switchyard_knowledge_queue:stuck_messages"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Changed files have waited for 10 minutes and none gets done: search still shows their old text."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#knowledge-queue-stuck
+      - uid: knowledge-files-failed
+        title: Knowledge files failed
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(switchyard_knowledge_queue_messages{state=\"failed\"}) > 0"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Files failed for good, on every try: search misses them or shows their old text."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#knowledge-files-failed
+      - uid: knowledge-queue-unreadable
+        title: Knowledge queue cannot be read
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(switchyard_knowledge_queue_up) == 0"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The knowledge base has not reached SQS for 5 minutes, so nobody would notice a stuck queue."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#knowledge-queue-unreadable
+      - uid: knowledge-questions-failing
+        title: Knowledge questions failing
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "switchyard_knowledge_question_errors:ratio_rate5m > 0.05"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Over 5% of the questions to the knowledge base have failed for 5 minutes."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#knowledge-questions-failing
+      - uid: qdrant-down
+        title: Qdrant down
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "up{job=\"qdrant\"} == 0"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Qdrant is not answering: the knowledge base cannot answer questions."
           runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#dependency-down

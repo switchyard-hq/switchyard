@@ -106,7 +106,6 @@ services:
 
 secrets:
   knowledge_base_database_url: { file: secrets/knowledge_base_database_url }
-  qdrant_api_key: { file: secrets/qdrant_api_key }
 
 volumes:
   qdrant-data:
