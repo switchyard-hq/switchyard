@@ -209,7 +209,7 @@ The console's own repo explains how to work on it with live reload against this 
 | `/v1/`, `/health`, `/ready`, `/docs`, `/openapi.yaml` | llm-gateway (its API docs are at <http://localhost:8080/docs>) |
 | `/admin/v1/spend/`, `/admin/v1/reports/`, `/admin/v1/keys/last-used` | usage-ledger |
 | the rest of `/admin/` (teams, keys, revoke) | team-manager |
-| `/v1/knowledge/` | knowledge-base (503 while it is not running) |
+| `/v1/knowledge/`, `/admin/v1/knowledge/` | knowledge-base (503 while it is not running) |
 | `/console/` | admin-console |
 | `/internal/`, `/metrics` | nobody: 404 at the edge |
 
