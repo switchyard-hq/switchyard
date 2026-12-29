@@ -73,6 +73,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 | Instant key revocation across all gateways | P4 | llm-gateway `TestScenario_S4_KeyRevokedAcrossReplicas` |
 | Clean errors when a stream breaks mid-answer | P7 | llm-gateway `TestScenario_S5_MidStreamFailureEndsCleanly` |
 | A model chain per request, picked by alias (`fast`, `smart`), with budgets held at its prices | P2, P6 | llm-gateway `TestE2E_TheModelNamesTheChain`, `TestE2E_TheBudgetCheckUsesTheNamedChain` |
+| Tool calling, the same on every provider and after a failover | P6, P7 | llm-gateway `TestE2E_ToolCallingOnEveryProvider`, `TestE2E_ToolCallingSurvivesFailover` |
 | Spend reports by team, model and day | P5 | usage-ledger `TestSpendReports_FinanceSeesEveryCallOnce` |
 | Answers from company files, sources checked, pay and personal data removed | | knowledge-base `test_an_uploaded_file_answers_with_its_source`, `test_a_planted_salary_reaches_nothing` |
 | New providers by config (factory pattern) | P6 | llm-gateway `TestScenario_S7_NewProviderByConfig` |
@@ -154,6 +155,19 @@ curl localhost:8080/v1/chat/completions -H "Authorization: Bearer $KEY" \
 ```
 
 No `model`, or a name that is no alias, takes the default chain, so an OpenAI client works with whatever model name it sends. The app decides; the gateway does not judge how hard a prompt is. Each call is held against the team's budget and charged at the prices of the chain it chose. Add or change aliases under `model_aliases` in [llm-gateway's config](https://github.com/switchyard-hq/llm-gateway#model-chains-and-aliases).
+
+### Letting the model call your functions
+
+An app can offer its own functions in `tools`, in OpenAI's format. The model then asks for a call, the app runs it and sends the result back, and the model answers. The gateway passes the calls on and runs nothing itself. It works the same whichever provider answers, whole or streamed:
+
+```sh
+curl localhost:8080/v1/chat/completions -H "Authorization: Bearer $KEY" \
+  -d '{"messages":[{"role":"user","content":"Do I need a coat in Paris?"}],
+       "tools":[{"type":"function","function":{"name":"get_weather","description":"Current weather in a city.",
+         "parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]}'
+```
+
+The answer has `"finish_reason": "tool_calls"`. How to send the result back, and what is refused: [llm-gateway's README](https://github.com/switchyard-hq/llm-gateway#tool-calling).
 
 ### Demo: failover
 
