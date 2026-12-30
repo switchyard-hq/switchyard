@@ -1,0 +1,97 @@
+openapi: 3.0.3
+info:
+  title: llm-gateway internal API
+  version: "1"
+  description: >-
+    Called by other Switchyard services only, never by clients: the edge
+    answers 404 for /internal/. Every call needs the shared service token.
+servers:
+  - url: http://llm-gateway:8080
+security:
+  - serviceToken: []
+paths:
+  /internal/v1/keys/{key_id}/chat/completions:
+    post:
+      operationId: createChatCompletionForKey
+      summary: A chat completion for the team of an API key, by the key's ID.
+      description: >-
+        For work that goes on after the team's own request has ended, such as
+        an agent run: the service keeps the key's ID (not a secret), never the
+        key. The body, the answer and the errors are those of the gateway's
+        public POST /v1/chat/completions, streaming and tools included. The
+        team's rate limit and budget apply, and the usage is recorded under
+        the key. Once the key is revoked or has expired, or its team is
+        archived, calls are refused: stop the work, do not retry.
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          description: key_id of team-manager's key snapshot
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: ChatCompletionRequest of llm-gateway's api/openapi/llm-gateway.yaml
+            example:
+              model: smart
+              messages:
+                - role: user
+                  content: Summarise these findings.
+      responses:
+        "200":
+          description: ChatCompletionResponse of llm-gateway's api/openapi/llm-gateway.yaml.
+          content:
+            application/json:
+              schema:
+                type: object
+        "401":
+          description: The service token is missing or wrong (invalid_service_token).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: No active key has this ID (key_not_active).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            The team's rate limit (rate_limit_exceeded, with Retry-After) or
+            its monthly budget (budget_exceeded) is used up.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Any other error of the public route.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [message, type, code]
+          properties:
+            message:
+              type: string
+            type:
+              type: string
+            code:
+              type: string
