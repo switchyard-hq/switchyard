@@ -35,9 +35,10 @@ This is the umbrella repo. It holds what the services share: the contracts betwe
 | [usage-ledger](https://github.com/switchyard-hq/usage-ledger) | every usage event, once each; daily totals; spend reports and keys' last use; each team's month-to-date spend | its PostgreSQL database; Kafka (reads usage events) |
 | [admin-console](https://github.com/switchyard-hq/admin-console) | the operator's web app (React) | the admin APIs, through the edge |
 | [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, with the asking team's key; team-manager (internal API); Qdrant; its PostgreSQL database; S3 and SQS |
+| [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
 | switchyard (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
-The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and two internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
+The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and four internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
 
 ## Why Switchyard
 
@@ -76,6 +77,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 | Tool calling, the same on every provider and after a failover | P6, P7 | llm-gateway `TestE2E_ToolCallingOnEveryProvider`, `TestE2E_ToolCallingSurvivesFailover` |
 | Spend reports by team, model and day | P5 | usage-ledger `TestSpendReports_FinanceSeesEveryCallOnce` |
 | Answers from company files, sources checked, pay and personal data removed | | knowledge-base `test_an_uploaded_file_answers_with_its_source`, `test_a_planted_salary_reaches_nothing` |
+| A goal turned into a drafted ticket by agents, going on after a crash | | agent-runner `test_a_goal_becomes_a_ticket_with_its_sources`, `test_a_killed_workers_run_is_finished_by_another` |
 | New providers by config (factory pattern) | P6 | llm-gateway `TestScenario_S7_NewProviderByConfig` |
 | Bounded failure when every provider is down | P7 | llm-gateway `TestScenario_S8_AllProvidersDown502` |
 
@@ -97,7 +99,7 @@ You need Docker (Docker Desktop on Windows and macOS), `git` and `make` (Windows
 mkdir switchyard-hq && cd switchyard-hq
 git clone https://github.com/switchyard-hq/switchyard.git
 cd switchyard
-make repos     # clones llm-gateway, team-manager, usage-ledger, admin-console and knowledge-base beside this repo
+make repos     # clones llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base and agent-runner beside this repo
 ```
 
 `make repos` also pulls those already cloned. To build from somewhere else, set `SWITCHYARD_REPOS` to the folder that holds them (an absolute path).
@@ -141,6 +143,7 @@ make up-local-llm   # Ollama first in the chain (a small local model), Gemini be
 make up-tls         # TLS at the edge on https://localhost:8443 (mkcert if installed, else self-signed)
 make up-knowledge-base   # adds the knowledge base to the running stack; about 1 GB of memory
 make upload-knowledge FILE=handbook.md TO=shared   # or TO=teams/<team-slug>
+make up-agent-runner     # adds the agent runner, and the knowledge base if it is not running
 ```
 
 > **Upgrading a stack from before the split?** PostgreSQL creates the per-service databases only on an empty volume. Drop the old volumes once: `docker compose -f deploy/compose.yaml down -v`, then `make up`. This deletes the old data; back it up first if you need it.
@@ -237,6 +240,7 @@ The console's own repo explains how to work on it with live reload against this 
 | `/admin/v1/spend/`, `/admin/v1/reports/`, `/admin/v1/keys/last-used` | usage-ledger |
 | the rest of `/admin/` (teams, keys, people, signing up and in) | team-manager |
 | `/v1/knowledge/`, `/admin/v1/knowledge/` | knowledge-base (503 while it is not running) |
+| `/v1/agents/` | agent-runner (503 while it is not running) |
 | `/console/` | admin-console |
 | `/internal/`, `/metrics` | nobody: 404 at the edge |
 
@@ -254,6 +258,8 @@ docker compose -f deploy/compose.yaml start team-manager
 ```
 
 The restore replaces that database's contents in one transaction. For usage-ledger, stop and start `usage-ledger` instead.
+
+The agent runner's runs and tickets are backed up when you ask for it: `DATABASES=agent_runner scripts/ops/backup.sh`. Around its restore, stop and start `agent-runner-api` and `agent-runner-worker`, with `-f deploy/compose.yaml -f deploy/compose.agent-runner.yaml`.
 
 **The knowledge base has no database backup:** its passages and file records are rebuilt from the files in its bucket, so the bucket is what to back up. In AWS, versioning does that ([the AWS guide](docs/aws-knowledge-base.md)); the local emulator keeps files in memory only. `make check-knowledge` has every file processed again, and files stay searchable meanwhile. It also takes out every file the bucket no longer holds: after `make down`, upload your files again first. If its database is lost, delete Qdrant's data too, or old text could stay in it:
 
@@ -296,8 +302,8 @@ Secrets never go in config files, images or git. Each service reads them at star
 |---|---|---|
 | `GEMINI_API_KEY` | llm-gateway | the git-ignored `.env` (not needed with `make up-mock-llm`) |
 | admin token | team-manager, usage-ledger, knowledge-base | `deploy/secrets/admin_token` |
-| service token (internal APIs) | all three Go services | `deploy/secrets/service_token` |
-| database URLs, one role each | team-manager, usage-ledger, knowledge-base | `deploy/secrets/<service>_database_url` |
+| service token (internal APIs) | the three Go services, knowledge-base, agent-runner | `deploy/secrets/service_token` |
+| database URLs, one role each | team-manager, usage-ledger, knowledge-base, agent-runner | `deploy/secrets/<service>_database_url` |
 | Qdrant key | knowledge-base, Qdrant | `deploy/secrets/qdrant_api_key` |
 | Valkey password, and its ACL with only a hash | llm-gateway, Valkey | `deploy/secrets/valkey_password`, `valkey_users.acl` |
 
@@ -308,7 +314,7 @@ Secrets never go in config files, images or git. Each service reads them at star
 The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, with no collector, and keeps seven days of each signal:
 
 - Each service sends traces and logs over OTLP straight to Tempo and Loki, as its own `service.name`.
-- Prometheus scrapes `/metrics` from every replica of every service (one job per service) and from the exporters: PostgreSQL, Valkey, Kafka and cAdvisor. With the knowledge base, it also scrapes its two processes and Qdrant. The knowledge base sends no traces or logs yet: read its logs with `docker compose logs`.
+- Prometheus scrapes `/metrics` from every replica of every service (one job per service) and from the exporters: PostgreSQL, Valkey, Kafka and cAdvisor. With the knowledge base, it also scrapes its two processes and Qdrant; with the agent runner, its two. Those two services send no traces or logs yet: read their logs with `docker compose logs`.
 
 | What | Where |
 |---|---|
@@ -343,6 +349,7 @@ The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, w
 | team-manager | `outbox_events_published_total`, `outbox_publish_failures_total`, `admin_auth_failures_total` |
 | usage-ledger | `cost_micros_total{team,provider}`, `ledger_events_total{result}`, `ledger_store_errors_total`, `ledger_store_duration_seconds`, `ledger_retention_deleted_total`, `ledger_retention_runs_total{result}`, `admin_auth_failures_total` |
 | knowledge-base | `knowledge_queue_messages{state}`, `knowledge_queue_up`, `knowledge_files{status}`, `knowledge_file_duration_seconds{result}`, `knowledge_questions_total{result}`, `knowledge_search_duration_seconds`, `knowledge_model_duration_seconds`, `policy_snapshot_age_seconds` |
+| agent-runner | `agent_open_runs{status}`, `agent_runs_ended_total{result}`, `agent_runs_handed_back_total`, `policy_snapshot_age_seconds` |
 
 Kafka consumer lag comes from kafka-exporter (`kafka_consumergroup_lag{consumergroup="switchyard-ledger"}`). Recording rules in `deploy/prometheus/rules/` precompute what dashboards and alerts read.
 
@@ -396,7 +403,7 @@ Each alert links here. Open the dashboard named in each runbook, then use traces
 
 ### Switchyard down
 
-A replica of llm-gateway, team-manager, usage-ledger or the knowledge base has not answered Prometheus for 2 minutes. The alert names the service (`job`). The other gateway replica keeps serving.
+A replica of llm-gateway, team-manager, usage-ledger, the knowledge base or the agent runner has not answered Prometheus for 2 minutes. The alert names the service (`job`). The other gateway replica keeps serving.
 
 1. Run `compose ps <service>` and `compose logs --tail=100 <service>`. Look for:
    - a crash;
@@ -584,6 +591,7 @@ This repo tests the assembled system:
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
+| Agents through the edge: a goal in, a ticket that names the uploaded file out, a goal with a salary refused | `make up-agent-runner`, then `make test-acceptance-agent-runner` | yes |
 | Accounts through the edge: a person signs up, is let in, may only look, becomes an admin, is removed; every service agrees | `make up-knowledge-base`, then `make test-acceptance-sign-in` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 
@@ -595,6 +603,7 @@ CI runs all of them. Its e2e job builds the whole stack from each service's `mai
 contracts/                    the Kafka events and internal HTTP APIs between the services (canonical copies)
 deploy/compose.yaml           the local stack: the four services, the edge, PostgreSQL, Kafka, Valkey, observability
 deploy/compose.knowledge-base.yaml  the optional knowledge base, Qdrant, and an S3 and SQS emulator
+deploy/compose.agent-runner.yaml  the optional agent runner
 deploy/compose.*.yaml         its variants: mock-llm, local-llm (Ollama), tls
 deploy/nginx/                 the edge's config and its routes (edge-routes.conf)
 deploy/docker/                the edge's Dockerfile

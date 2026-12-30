@@ -1,0 +1,38 @@
+# The agent runner: AI agents that research a goal in the company's files and
+# draft a ticket. Optional, and it needs the knowledge base:
+#   make up-agent-runner  (on top of a running stack; starts the knowledge base
+#                          too; make down stops it all)
+services:
+  # Takes and shows runs, under /v1/agents/ through the edge.
+  agent-runner-api: &agent-runner
+    build:
+      context: ${SWITCHYARD_REPOS:-../..}/agent-runner
+    image: switchyard-agent-runner:local
+    restart: unless-stopped
+    command: [api]
+    environment:
+      DATABASE_URL_FILE: /run/secrets/agent_runner_database_url
+      SWITCHYARD_SERVICE_TOKEN_FILE: /run/secrets/service_token
+    secrets: [agent_runner_database_url, service_token]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8080/ready', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 24
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    cpus: 0.5
+
+  # Has the agents work on the runs. Add copies to work on more at once.
+  agent-runner-worker:
+    <<: *agent-runner
+    command: [worker]
+    healthcheck: { disable: true }
+
+secrets:
+  agent_runner_database_url: { file: secrets/agent_runner_database_url }

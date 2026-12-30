@@ -21,7 +21,7 @@ services:
       POSTGRES_DB: switchyard
       POSTGRES_USER: switchyard
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-    secrets: [postgres_password, team_manager_db_password, usage_ledger_db_password, knowledge_base_db_password]
+    secrets: [postgres_password, team_manager_db_password, usage_ledger_db_password, knowledge_base_db_password, agent_runner_db_password]
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./postgres/create-service-databases.sh:/docker-entrypoint-initdb.d/create-service-databases.sh:ro
@@ -401,6 +401,7 @@ secrets:
   team_manager_db_password: { file: secrets/team_manager_db_password }
   usage_ledger_db_password: { file: secrets/usage_ledger_db_password }
   knowledge_base_db_password: { file: secrets/knowledge_base_db_password }
+  agent_runner_db_password: { file: secrets/agent_runner_db_password }
   team_manager_database_url: { file: secrets/team_manager_database_url }
   usage_ledger_database_url: { file: secrets/usage_ledger_database_url }
   admin_token: { file: secrets/admin_token }

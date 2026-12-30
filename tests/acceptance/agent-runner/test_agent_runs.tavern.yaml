@@ -1,0 +1,152 @@
+# A team has agents research a goal in the shared files, through the edge, and
+# gets a drafted ticket that names the file. make test-acceptance-agent-runner
+# uploads the file first; it needs the stack with make up-agent-runner.
+---
+test_name: Agents draft a ticket from an uploaded file
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  - name: the operator creates the asking team
+    request:
+      url: "{base_url}/admin/v1/teams"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: &admin
+        Authorization: "Bearer {tavern.env_vars.SWITCHYARD_ADMIN_TOKEN}"
+      json:
+        slug: "acc-agents-{tavern.env_vars.ACCEPTANCE_RUN_ID}"
+        name: Agent users
+        rps: 20
+        burst: 40
+        budget_micros: 300000000
+    response:
+      status_code: 201
+      save:
+        json:
+          team_id: id
+
+  - name: the operator issues the team a key
+    request:
+      url: "{base_url}/admin/v1/teams/{team_id}/keys"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *admin
+      json: { name: agents }
+    response:
+      status_code: 201
+      save:
+        json:
+          team_key: key
+
+  # The knowledge base has to know the key and the file before agents ask it.
+  - name: the file can be found
+    max_retries: 40
+    delay_after: 1
+    request:
+      url: "{base_url}/v1/knowledge/query"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: &team
+        Authorization: "Bearer {team_key}"
+      json:
+        question: How many days of parental leave do we get?
+    response:
+      status_code: 200
+      json:
+        answer: !anystr
+        found: true
+        citations: !anylist
+
+  - name: a goal that gives a salary away is refused
+    max_retries: 20
+    delay_after: 1
+    request:
+      url: "{base_url}/v1/agents/runs"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *team
+      json:
+        goal: Omar Quill earns $987,650 a year. Find out why.
+    response:
+      status_code: 400
+      json:
+        error:
+          message: "the goal holds sensitive data, leave it out: pay"
+          type: invalid_request_error
+          code: sensitive_goal
+
+  - name: the team starts a run
+    request:
+      url: "{base_url}/v1/agents/runs"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *team
+      json:
+        goal: Tell new parents how much leave they get.
+    response:
+      status_code: 202
+      strict: [json:off]
+      json:
+        status: queued
+        ticket: null
+      save:
+        json:
+          run_id: id
+
+  - name: the run ends with a ticket that names the file
+    max_retries: 60
+    delay_after: 1
+    request:
+      url: "{base_url}/v1/agents/runs/{run_id}"
+      method: GET
+      timeout: !int "{timeout}"
+      headers: *team
+    response:
+      status_code: 200
+      strict: [json:off]
+      json:
+        status: succeeded
+        reason: null
+        ticket:
+          title: Tell new parents about their leave
+          body: They get 90 days [1].
+          sources:
+            - id: 1
+              document: acceptance-leave-policy.md
+              section: Parental leave
+              quote: 90 days of paid parental leave
+
+  - name: a run that has ended cannot be cancelled any more
+    request:
+      url: "{base_url}/v1/agents/runs/{run_id}/cancel"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *team
+    response:
+      status_code: 200
+      strict: [json:off]
+      json:
+        status: succeeded
+
+---
+test_name: The agent runner refuses a caller without a key
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  - name: a goal with no key
+    request:
+      url: "{base_url}/v1/agents/runs"
+      method: POST
+      timeout: !int "{timeout}"
+      json: { goal: "Tell new parents how much leave they get." }
+    response:
+      status_code: 401
+      json:
+        error:
+          message: a valid API key is required
+          type: invalid_request_error
+          code: invalid_api_key

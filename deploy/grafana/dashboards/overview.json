@@ -602,7 +602,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (job) (up{job=~\"llm-gateway|team-manager|usage-ledger|knowledge-base-.*\"})",
+          "expr": "sum by (job) (up{job=~\"llm-gateway|team-manager|usage-ledger|knowledge-base-.*|agent-runner-.*\"})",
           "legendFormat": "{{job}}",
           "datasource": {
             "type": "prometheus",
