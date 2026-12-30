@@ -35,7 +35,7 @@ This is the umbrella repo. It holds what the services share: the contracts betwe
 | [usage-ledger](https://github.com/switchyard-hq/usage-ledger) | every usage event, once each; daily totals; spend reports and keys' last use; each team's month-to-date spend | its PostgreSQL database; Kafka (reads usage events) |
 | [admin-console](https://github.com/switchyard-hq/admin-console) | the operator's web app (React) | the admin APIs, through the edge |
 | [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, with the asking team's key; team-manager (internal API); Qdrant; its PostgreSQL database; S3 and SQS |
-| [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
+| [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources, created in your ticket system once a person approves it; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
 | switchyard (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
 The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and four internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
@@ -78,6 +78,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 | Spend reports by team, model and day | P5 | usage-ledger `TestSpendReports_FinanceSeesEveryCallOnce` |
 | Answers from company files, sources checked, pay and personal data removed | | knowledge-base `test_an_uploaded_file_answers_with_its_source`, `test_a_planted_salary_reaches_nothing` |
 | A goal turned into a drafted ticket by agents, going on after a crash | | agent-runner `test_a_goal_becomes_a_ticket_with_its_sources`, `test_a_killed_workers_run_is_finished_by_another` |
+| No ticket created without a named person's approval, whatever a file or a model says | | agent-runner `test_an_approved_ticket_is_created_as_it_was_shown`, `test_no_text_can_approve_a_ticket` |
 | New providers by config (factory pattern) | P6 | llm-gateway `TestScenario_S7_NewProviderByConfig` |
 | Bounded failure when every provider is down | P7 | llm-gateway `TestScenario_S8_AllProvidersDown502` |
 
@@ -147,6 +148,18 @@ make up-agent-runner     # adds the agent runner, and the knowledge base if it i
 ```
 
 > **Upgrading a stack from before the split?** PostgreSQL creates the per-service databases only on an empty volume. Drop the old volumes once: `docker compose -f deploy/compose.yaml down -v`, then `make up`. This deletes the old data; back it up first if you need it.
+
+### Having agents write a ticket
+
+With the agent runner added, hand in a goal. `create_ticket` is optional; without it the ticket is only drafted:
+
+```sh
+curl localhost:8080/v1/agents/runs -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"goal":"Find out why refunds take so long","create_ticket":true}'
+curl localhost:8080/v1/agents/runs/<id> -H "Authorization: Bearer $KEY"   # until status is waiting_approval
+```
+
+Then sign in to the console as an approver or admin, open **Approvals**, and approve the ticket. The local stack shows it at the run's `ticket_url`; to use your own ticket system, see [Connecting a ticket system](https://github.com/switchyard-hq/agent-runner#connecting-a-ticket-system). Approvers see the tickets of every team.
 
 ### Choosing a model
 
@@ -240,7 +253,7 @@ The console's own repo explains how to work on it with live reload against this 
 | `/admin/v1/spend/`, `/admin/v1/reports/`, `/admin/v1/keys/last-used` | usage-ledger |
 | the rest of `/admin/` (teams, keys, people, signing up and in) | team-manager |
 | `/v1/knowledge/`, `/admin/v1/knowledge/` | knowledge-base (503 while it is not running) |
-| `/v1/agents/` | agent-runner (503 while it is not running) |
+| `/v1/agents/`, `/admin/v1/agents/` | agent-runner (503 while it is not running) |
 | `/console/` | admin-console |
 | `/internal/`, `/metrics` | nobody: 404 at the edge |
 
@@ -304,6 +317,7 @@ Secrets never go in config files, images or git. Each service reads them at star
 | admin token | team-manager, usage-ledger, knowledge-base | `deploy/secrets/admin_token` |
 | service token (internal APIs) | the three Go services, knowledge-base, agent-runner | `deploy/secrets/service_token` |
 | database URLs, one role each | team-manager, usage-ledger, knowledge-base, agent-runner | `deploy/secrets/<service>_database_url` |
+| ticket system's address and token | agent-runner | `TICKET_WEBHOOK_URL` and `TICKET_WEBHOOK_TOKEN` in `.env`; without them, a local stand-in |
 | Qdrant key | knowledge-base, Qdrant | `deploy/secrets/qdrant_api_key` |
 | Valkey password, and its ACL with only a hash | llm-gateway, Valkey | `deploy/secrets/valkey_password`, `valkey_users.acl` |
 
@@ -591,7 +605,7 @@ This repo tests the assembled system:
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
-| Agents through the edge: a goal in, a ticket that names the uploaded file out, a goal with a salary refused | `make up-agent-runner`, then `make test-acceptance-agent-runner` | yes |
+| Agents through the edge: a goal in, a ticket that names the uploaded file out, a goal with a salary refused, a ticket created once an approver approved it | `make up-agent-runner`, then `make test-acceptance-agent-runner` | yes |
 | Accounts through the edge: a person signs up, is let in, may only look, becomes an admin, is removed; every service agrees | `make up-knowledge-base`, then `make test-acceptance-sign-in` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 
@@ -604,6 +618,7 @@ contracts/                    the Kafka events and internal HTTP APIs between th
 deploy/compose.yaml           the local stack: the four services, the edge, PostgreSQL, Kafka, Valkey, observability
 deploy/compose.knowledge-base.yaml  the optional knowledge base, Qdrant, and an S3 and SQS emulator
 deploy/compose.agent-runner.yaml  the optional agent runner
+deploy/ticket-inbox/          stands in for a ticket system in the local stack
 deploy/compose.*.yaml         its variants: mock-llm, local-llm (Ollama), tls
 deploy/nginx/                 the edge's config and its routes (edge-routes.conf)
 deploy/docker/                the edge's Dockerfile
