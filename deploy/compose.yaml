@@ -103,6 +103,12 @@ services:
       DATABASE_URL_FILE: /run/secrets/team_manager_database_url
       SWITCHYARD_ADMIN_TOKEN_FILE: /run/secrets/admin_token
       SWITCHYARD_SERVICE_TOKEN_FILE: /run/secrets/service_token
+      # The company login people use for the console, from .env; without an
+      # issuer only the admin token works.
+      SWITCHYARD_LOGIN_ISSUER_URL: ${SWITCHYARD_LOGIN_ISSUER_URL:-}
+      SWITCHYARD_LOGIN_CLIENT_ID: ${SWITCHYARD_LOGIN_CLIENT_ID:-}
+      SWITCHYARD_LOGIN_CLIENT_SECRET: ${SWITCHYARD_LOGIN_CLIENT_SECRET:-}
+      SWITCHYARD_PUBLIC_URL: ${SWITCHYARD_PUBLIC_URL:-http://localhost:8080}
     secrets: [team_manager_database_url, admin_token, service_token]
     depends_on:
       postgres: { condition: service_healthy }
