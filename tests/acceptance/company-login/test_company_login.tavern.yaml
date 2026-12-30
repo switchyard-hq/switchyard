@@ -1,0 +1,195 @@
+# People sign in with their company account and use the admin API of every
+# service with one session. Needs the mock company login (make up-mock-llm)
+# and the knowledge base (make up-knowledge-base):
+# make test-acceptance-company-login.
+---
+test_name: A colleague signs in once an admin adds them, and may only look
+
+includes:
+  - !include ../config/common.yaml
+
+stages:
+  - name: the admin token adds a person
+    request:
+      url: "{base_url}/admin/v1/people"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: &admin
+        Authorization: "Bearer {tavern.env_vars.SWITCHYARD_ADMIN_TOKEN}"
+      json: { email: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com", role: member }
+    response:
+      status_code: 201
+      json:
+        id: !anystr
+        email: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
+        role: member
+        has_signed_in: false
+        added_at: !anystr
+      save:
+        json:
+          person_id: id
+
+  - &go_to_company_login
+    name: the console sends them to the company login
+    request:
+      url: "{base_url}/admin/v1/sign-in"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: [302, 303]
+      save:
+        redirect_query_params:
+          redirect_uri: redirect_uri
+          state: state
+          nonce: nonce
+          code_challenge: code_challenge
+
+  - &sign_in_there
+    name: they sign in there
+    request:
+      url: "{company_login_url}/authorize"
+      method: GET
+      timeout: !int "{timeout}"
+      params: &sign_in_request
+        client_id: switchyard
+        response_type: code
+        scope: openid email
+        redirect_uri: "{redirect_uri}"
+        state: "{state}"
+        nonce: "{nonce}"
+        code_challenge: "{code_challenge}"
+        code_challenge_method: S256
+        login_hint: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
+    response:
+      status_code: 302
+      save:
+        redirect_query_params:
+          code: code
+
+  - name: they come back with a session
+    request: &come_back
+      url: "{base_url}/admin/v1/sign-in/callback"
+      method: GET
+      timeout: !int "{timeout}"
+      params: { code: "{code}", state: "{state}" }
+    response:
+      status_code: [302, 303]
+      headers:
+        location: /console/
+
+  - name: team-manager knows them
+    request:
+      url: "{base_url}/admin/v1/me"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 200
+      json:
+        email: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
+        role: member
+
+  - name: usage-ledger shows them the reports
+    request:
+      url: "{base_url}/admin/v1/keys/last-used"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 200
+
+  - name: knowledge-base shows them the files
+    request:
+      url: "{base_url}/admin/v1/knowledge/files"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 200
+
+  - name: a member may not create a team
+    request: &create_team
+      url: "{base_url}/admin/v1/teams"
+      method: POST
+      timeout: !int "{timeout}"
+      json:
+        slug: "login-{tavern.env_vars.ACCEPTANCE_RUN_ID}"
+        name: Made by a person
+        rps: 5
+        burst: 10
+        budget_micros: 0
+    response:
+      status_code: 403
+      json:
+        error: { type: invalid_request_error, code: forbidden, message: !anystr }
+
+  - name: a member may not have a file checked again
+    request:
+      url: "{base_url}/admin/v1/knowledge/files/{unknown_id}/check-again"
+      method: POST
+      timeout: !int "{timeout}"
+    response:
+      status_code: 403
+
+  - name: the admin token makes them an admin
+    request:
+      url: "{base_url}/admin/v1/people/{person_id}"
+      method: PATCH
+      timeout: !int "{timeout}"
+      headers: *admin
+      json: { role: admin }
+    response:
+      status_code: 200
+
+  - name: from then on they may, with the same session
+    request: *create_team
+    response:
+      status_code: 201
+
+  - name: and the knowledge base knows it too
+    request:
+      url: "{base_url}/admin/v1/knowledge/files/{unknown_id}/check-again"
+      method: POST
+      timeout: !int "{timeout}"
+    response:
+      status_code: 404
+
+  - name: the admin token removes them
+    request:
+      url: "{base_url}/admin/v1/people/{person_id}/remove"
+      method: POST
+      timeout: !int "{timeout}"
+      headers: *admin
+    response:
+      status_code: 204
+
+  - name: their session is over at team-manager
+    request:
+      url: "{base_url}/admin/v1/me"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 401
+
+  - name: their session is over at usage-ledger
+    request:
+      url: "{base_url}/admin/v1/keys/last-used"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 401
+
+  - name: their session is over at knowledge-base
+    request:
+      url: "{base_url}/admin/v1/knowledge/files"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 401
+
+  - *go_to_company_login
+  - *sign_in_there
+
+  - name: signing in again is refused
+    request: *come_back
+    response:
+      status_code: [302, 303]
+      headers:
+        location: /console/?sign_in=refused
