@@ -137,6 +137,12 @@ jobs:
           repository: switchyard-hq/knowledge-base
           path: knowledge-base
           persist-credentials: false
+      - name: Check out agent-runner
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: switchyard-hq/agent-runner
+          path: agent-runner
+          persist-credentials: false
       - name: Start the stack with the mock provider
         run: make up-mock-llm
       - name: Wait for the gateway to load its keys
@@ -150,14 +156,16 @@ jobs:
         run: make test-acceptance
       - name: Add the knowledge base and ask it about an uploaded file
         run: make up-knowledge-base test-acceptance-knowledge-base
+      - name: Add the agent runner and have it draft a ticket
+        run: make up-agent-runner test-acceptance-agent-runner
       - name: Sign a person up and in and use every admin API
         run: make test-acceptance-sign-in
       - name: Show the services' logs on failure
         if: failure()
-        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.knowledge-base.yaml logs --no-color --tail 200 llm-gateway team-manager usage-ledger knowledge-base-api knowledge-base-worker edge postgres
+        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.knowledge-base.yaml -f deploy/compose.agent-runner.yaml logs --no-color --tail 200 llm-gateway team-manager usage-ledger knowledge-base-api knowledge-base-worker agent-runner-api agent-runner-worker edge postgres
       - name: Stop the stack
         if: always()
-        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.knowledge-base.yaml down --volumes --remove-orphans
+        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.knowledge-base.yaml -f deploy/compose.agent-runner.yaml down --volumes --remove-orphans
 
   quality-gate:
     needs: [detect-changes, lint, unit-tests]
