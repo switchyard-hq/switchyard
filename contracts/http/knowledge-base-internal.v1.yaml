@@ -70,6 +70,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /internal/v1/text-check:
+    post:
+      operationId: checkText
+      summary: Say which kinds of sensitive data a text holds.
+      description: >-
+        For a service that is about to store a text or send it to a model by
+        itself, such as an agent run's goal and its result. The rules are
+        those the knowledge base applies to its own files, questions and
+        answers. The text is neither stored nor logged, and the answer never
+        repeats what was found. Without an answer, treat the text as
+        sensitive.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Text"
+            example:
+              text: Ali earns $200,000 a year.
+      responses:
+        "200":
+          description: The kinds found; an empty list means the text may be used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextCheck"
+              example:
+                sensitive: [pay]
+        "401":
+          description: The service token is missing or wrong (invalid_service_token).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Any other error.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   securitySchemes:
     serviceToken:
@@ -112,6 +152,27 @@ components:
               quote:
                 type: string
                 description: stands word for word in the document
+    Text:
+      type: object
+      required: [text]
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+    TextCheck:
+      type: object
+      required: [sensitive]
+      properties:
+        sensitive:
+          type: array
+          description: >-
+            pay, bank account, card number, national ID, passport number,
+            phone number, personal email, home address, date of birth, health
+            details, password or key; more kinds may be added
+          items:
+            type: string
     ErrorResponse:
       type: object
       required: [error]
