@@ -16,9 +16,9 @@ if [ $# -ne 1 ] || [ ! -s "$1" ]; then
 fi
 db=$(basename "$1" | sed 's/-[0-9TZ]*\.dump$//')
 case $db in
-team_manager | usage_ledger) ;;
+team_manager | usage_ledger | agent_runner) ;;
 *)
-	echo "$0: $1 is not named <team_manager|usage_ledger>-<time>.dump" >&2
+	echo "$0: $1 is not named <team_manager|usage_ledger|agent_runner>-<time>.dump" >&2
 	exit 2
 	;;
 esac

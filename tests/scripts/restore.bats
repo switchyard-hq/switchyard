@@ -57,7 +57,7 @@ load test_helper
 	run_script scripts/ops/restore.sh switchyard-20261227T090000Z.dump
 
 	[ "$status" -eq 2 ]
-	[[ "$output" == *"switchyard-20261227T090000Z.dump is not named <team_manager|usage_ledger>-<time>.dump" ]]
+	[[ "$output" == *"switchyard-20261227T090000Z.dump is not named <team_manager|usage_ledger|agent_runner>-<time>.dump" ]]
 	[ ! -s "$CALLS_LOG" ]
 }
 

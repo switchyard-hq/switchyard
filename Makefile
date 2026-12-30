@@ -10,7 +10,7 @@ SHELL := sh
 # The GitHub organisation the service repos live in, cloned by make repos.
 ORG ?= switchyard-hq
 # The service repos, cloned beside this one (deploy/compose.yaml builds them).
-SERVICE_REPOS = llm-gateway team-manager usage-ledger admin-console knowledge-base
+SERVICE_REPOS = llm-gateway team-manager usage-ledger admin-console knowledge-base agent-runner
 OLLAMA_MODEL ?= gemma3:270m
 # The edge image's name, and the most it may weigh, in MB.
 IMAGE        ?= switchyard-edge
@@ -23,15 +23,16 @@ TAVERN_VERSION ?= 4.0.2
 # Checks the CloudFormation template in deploy/aws.
 CFN_LINT_VERSION ?= 1.64.0
 # What test-acceptance runs: everything that needs nothing but the stack itself.
-ACCEPTANCE_TESTS ?= --ignore=knowledge-base --ignore=sign-in
+ACCEPTANCE_TESTS ?= --ignore=knowledge-base --ignore=sign-in --ignore=agent-runner
 # The shell scripts' unit tests (bats) run under kcov in this image (tests/scripts/Dockerfile).
 SCRIPT_TEST_IMAGE ?= switchyard-script-tests
 
 COMPOSE = docker compose -f deploy/compose.yaml
-OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml compose.knowledge-base.yaml
+OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml compose.knowledge-base.yaml compose.agent-runner.yaml
 
 .PHONY: help all repos check-deploy check-aws check-observability test-scripts docker \
-	up up-mock-llm up-local-llm up-tls up-knowledge-base upload-knowledge check-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base test-acceptance-sign-in
+	up up-mock-llm up-local-llm up-tls up-knowledge-base up-agent-runner upload-knowledge check-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base \
+	test-acceptance-agent-runner test-acceptance-sign-in
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -101,6 +102,9 @@ up-knowledge-base: secrets ## Add the knowledge base, with Qdrant and an S3 and 
 	MSYS_NO_PATHCONV=1 $(COMPOSE) exec -T postgres sh /docker-entrypoint-initdb.d/create-service-databases.sh
 	$(COMPOSE) -f deploy/compose.knowledge-base.yaml up -d --build --wait knowledge-base-api knowledge-base-worker
 
+up-agent-runner: up-knowledge-base ## Add the agent runner to the running stack, with the knowledge base it searches.
+	$(COMPOSE) -f deploy/compose.agent-runner.yaml up -d --build --wait agent-runner-api agent-runner-worker
+
 upload-knowledge: ## Put a file in the knowledge base: FILE=handbook.md TO=shared, or TO=teams/<team-slug>.
 	@test -n "$(FILE)" && test -n "$(TO)" || { echo "usage: make upload-knowledge FILE=handbook.md TO=shared"; exit 2; }
 	@MSYS_NO_PATHCONV=1 $(COMPOSE) -f deploy/compose.knowledge-base.yaml exec -T aws-emulator python -c \
@@ -134,7 +138,7 @@ secrets: ## Create the local stack's secrets in deploy/secrets/ (git-ignored) if
 	@test -s deploy/secrets/postgres_password || \
 		(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/postgres_password)
 	@# Each service's own database role (postgres/create-service-databases.sh) and its URL.
-	@for service in team_manager usage_ledger knowledge_base; do \
+	@for service in team_manager usage_ledger knowledge_base agent_runner; do \
 		test -s deploy/secrets/$${service}_db_password || \
 			(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/$${service}_db_password); \
 		test -s deploy/secrets/$${service}_database_url || \
@@ -175,6 +179,10 @@ test-acceptance: ## YAML acceptance tests (pytest + Tavern, in Docker) against t
 test-acceptance-knowledge-base: ## Upload a file and ask about it, against the stack with make up-knowledge-base.
 	$(MAKE) upload-knowledge FILE=tests/acceptance/knowledge-base/files/acceptance-leave-policy.md TO=shared
 	$(MAKE) test-acceptance ACCEPTANCE_TESTS=knowledge-base
+
+test-acceptance-agent-runner: ## Upload a file and have agents draft a ticket from it, against the stack with make up-agent-runner.
+	$(MAKE) upload-knowledge FILE=tests/acceptance/knowledge-base/files/acceptance-leave-policy.md TO=shared
+	$(MAKE) test-acceptance ACCEPTANCE_TESTS=agent-runner
 
 test-acceptance-sign-in: ## Sign a person up and in and use every admin API, against a stack with make up-knowledge-base.
 	$(MAKE) test-acceptance ACCEPTANCE_TESTS=sign-in

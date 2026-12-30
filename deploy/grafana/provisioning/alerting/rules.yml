@@ -19,7 +19,7 @@ groups:
             relativeTimeRange: {from: 600, to: 0}
             datasourceUid: prometheus
             model:
-              expr: "up{job=~\"llm-gateway|team-manager|usage-ledger|knowledge-base-api|knowledge-base-worker\"} == 0"
+              expr: "up{job=~\"llm-gateway|team-manager|usage-ledger|knowledge-base-api|knowledge-base-worker|agent-runner-api|agent-runner-worker\"} == 0"
               instant: true
           - refId: firing
             datasourceUid: __expr__
