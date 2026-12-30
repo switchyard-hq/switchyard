@@ -103,8 +103,7 @@ make repos     # clones llm-gateway, team-manager, usage-ledger, admin-console a
 `make repos` also pulls those already cloned. To build from somewhere else, set `SWITCHYARD_REPOS` to the folder that holds them (an absolute path).
 
 ```sh
-# No Gemini key: the mock provider answers every prompt the same way, and a
-# mock company login signs people in to the console.
+# No Gemini key: the mock provider answers every prompt the same way.
 make up-mock-llm
 
 # Or with Gemini: .env (git-ignored) holds GEMINI_API_KEY=<your key>;
@@ -209,28 +208,24 @@ Raw usage events are kept for `retention.keep` (90 days) and deleted daily; the 
 
 ### The admin console
 
-<http://localhost:8080/console/>. Sign in with your company account, or with the admin token (`deploy/secrets/admin_token`), which adds the first people and still works when the company login is down.
+<http://localhost:8080/console/>. Create an account and sign in once an admin has let you in, or use the admin token (`deploy/secrets/admin_token`), which lets the first people in.
 
 - **Overview**: this month's spend, requests and tokens, and each team's spend against its budget, flagged over 80% and over budget.
 - **Teams**: create a team; open one to change its rate limit and budget, archive it, and issue and revoke its keys. A new key is shown once, with a copy button; the console never stores it.
 - **Reports**: spend and tokens per team, model or day over any period, with a total row.
 - **Files**: the knowledge base's files, their state and why one is refused, with a button to have one checked again. Without the knowledge base, the page says it is not running.
-- **People**: who may sign in, and their roles. Members and approvers can look at everything; only admins can change anything.
+- **People**: let in who signed up, and set everyone's role. Members and approvers can look at everything; only admins can change anything.
 
-#### Company sign-in
+#### Accounts
 
-Works with any OpenID Connect provider, such as Google Workspace or Microsoft Entra ID. Register a web application there with the redirect URL `<public URL>/admin/v1/sign-in/callback` ([team-manager's README](https://github.com/switchyard-hq/team-manager#signing-in-with-a-company-account) has the details per provider), then put this in `.env` and run `make up`:
+1. Open the console, choose *Create an account*, and enter your email and a password of 12 characters or more.
+2. Choose *Use the admin token*, open *People*, and let yourself in as an admin. From then on, you let in everyone else there and choose what each may do.
 
-```sh
-SWITCHYARD_LOGIN_ISSUER_URL=https://accounts.google.com
-SWITCHYARD_LOGIN_CLIENT_ID=<client ID>
-SWITCHYARD_LOGIN_CLIENT_SECRET=<client secret>
-SWITCHYARD_PUBLIC_URL=http://localhost:8080   # where browsers reach the edge
-```
+- **Check before letting someone in.** No email is sent, so nothing proves an address belongs to whoever signed up with it.
+- **Forgotten password:** make the person a *Password link* on the *People* page and send it to them privately. It works once, for 24 hours.
+- The audit log names the person behind each change. A new role, or removing someone, counts from their next request, in every service.
 
-Only people an admin has added can sign in: add yourself first with the admin token, on the *People* page. The audit log then names the person behind each change, not just "admin". A removed person or a new role counts from the next request, in every service.
-
-To try it with no account anywhere, `make up-mock-llm` starts a mock company login that believes any email address.
+When browsers reach the edge at another address, put it in `.env` as `SWITCHYARD_PUBLIC_URL=https://switchyard.example.com`. Use HTTPS anywhere but on your own computer: people type passwords.
 
 The console's own repo explains how to work on it with live reload against this stack.
 
@@ -240,7 +235,7 @@ The console's own repo explains how to work on it with live reload against this 
 |---|---|
 | `/v1/`, `/health`, `/ready`, `/docs`, `/openapi.yaml` | llm-gateway (its API docs are at <http://localhost:8080/docs>) |
 | `/admin/v1/spend/`, `/admin/v1/reports/`, `/admin/v1/keys/last-used` | usage-ledger |
-| the rest of `/admin/` (teams, keys, people, sign-in) | team-manager |
+| the rest of `/admin/` (teams, keys, people, signing up and in) | team-manager |
 | `/v1/knowledge/`, `/admin/v1/knowledge/` | knowledge-base (503 while it is not running) |
 | `/console/` | admin-console |
 | `/internal/`, `/metrics` | nobody: 404 at the edge |
@@ -300,7 +295,6 @@ Secrets never go in config files, images or git. Each service reads them at star
 | Secret | Used by | Local source |
 |---|---|---|
 | `GEMINI_API_KEY` | llm-gateway | the git-ignored `.env` (not needed with `make up-mock-llm`) |
-| company login client secret | team-manager | the git-ignored `.env` (not needed with `make up-mock-llm`) |
 | admin token | team-manager, usage-ledger, knowledge-base | `deploy/secrets/admin_token` |
 | service token (internal APIs) | all three Go services | `deploy/secrets/service_token` |
 | database URLs, one role each | team-manager, usage-ledger, knowledge-base | `deploy/secrets/<service>_database_url` |
@@ -590,7 +584,7 @@ This repo tests the assembled system:
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
-| Company sign-in through the edge: a person is added, signs in, may only look, becomes an admin, is removed; every service agrees | `make up-mock-llm` and `make up-knowledge-base` (on Linux with `MOCK_LOGIN_ADDRESS=0.0.0.0`), then `make test-acceptance-company-login` | yes |
+| Accounts through the edge: a person signs up, is let in, may only look, becomes an admin, is removed; every service agrees | `make up-knowledge-base`, then `make test-acceptance-sign-in` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 
 CI runs all of them. Its e2e job builds the whole stack from each service's `main` with the mock provider and runs the acceptance tests through the edge.

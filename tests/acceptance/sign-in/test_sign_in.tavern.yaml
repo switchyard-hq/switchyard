@@ -1,81 +1,62 @@
-# People sign in with their company account and use the admin API of every
-# service with one session. Needs the mock company login (make up-mock-llm)
-# and the knowledge base (make up-knowledge-base):
-# make test-acceptance-company-login.
+# A person signs up, an admin lets them in, and one session opens the admin
+# API of every service. Needs the knowledge base (make up-knowledge-base):
+# make test-acceptance-sign-in.
 ---
-test_name: A colleague signs in once an admin adds them, and may only look
+test_name: A person who signed up gets in once an admin lets them, and may only look
 
 includes:
   - !include ../config/common.yaml
 
 stages:
-  - name: the admin token adds a person
+  - name: they sign up
+    request:
+      url: "{base_url}/admin/v1/sign-up"
+      method: POST
+      timeout: !int "{timeout}"
+      json: &credentials
+        email: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
+        password: four words in a row
+    response:
+      status_code: 202
+
+  - name: they cannot sign in yet
+    request: &sign_in
+      url: "{base_url}/admin/v1/sign-in"
+      method: POST
+      timeout: !int "{timeout}"
+      json: *credentials
+    response:
+      status_code: 403
+      json:
+        error: { type: invalid_request_error, code: waiting_for_admin, message: !anystr }
+
+  - name: the admin token sees them waiting
     request:
       url: "{base_url}/admin/v1/people"
-      method: POST
+      method: GET
       timeout: !int "{timeout}"
       headers: &admin
         Authorization: "Bearer {tavern.env_vars.SWITCHYARD_ADMIN_TOKEN}"
-      json: { email: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com", role: member }
     response:
-      status_code: 201
-      json:
-        id: !anystr
-        email: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
-        role: member
-        has_signed_in: false
-        added_at: !anystr
+      status_code: 200
       save:
         json:
-          person_id: id
+          person_id: "data[?email=='acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com' && status=='waiting'].id | [0]"
 
-  - &go_to_company_login
-    name: the console sends them to the company login
+  - name: and lets them in as a member
     request:
-      url: "{base_url}/admin/v1/sign-in"
-      method: GET
+      url: "{base_url}/admin/v1/people/{person_id}"
+      method: PATCH
       timeout: !int "{timeout}"
+      headers: *admin
+      json: { role: member }
     response:
-      status_code: [302, 303]
-      save:
-        redirect_query_params:
-          redirect_uri: redirect_uri
-          state: state
-          nonce: nonce
-          code_challenge: code_challenge
+      status_code: 200
 
-  - &sign_in_there
-    name: they sign in there
-    request:
-      url: "{company_login_url}/authorize"
-      method: GET
-      timeout: !int "{timeout}"
-      params: &sign_in_request
-        client_id: switchyard
-        response_type: code
-        scope: openid email
-        redirect_uri: "{redirect_uri}"
-        state: "{state}"
-        nonce: "{nonce}"
-        code_challenge: "{code_challenge}"
-        code_challenge_method: S256
-        login_hint: "acc-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
+  - name: now they sign in
+    request: *sign_in
     response:
-      status_code: 302
-      save:
-        redirect_query_params:
-          code: code
-
-  - name: they come back with a session
-    request: &come_back
-      url: "{base_url}/admin/v1/sign-in/callback"
-      method: GET
-      timeout: !int "{timeout}"
-      params: { code: "{code}", state: "{state}" }
-    response:
-      status_code: [302, 303]
-      headers:
-        location: /console/
+      status_code: 204
 
   - name: team-manager knows them
     request:
@@ -184,12 +165,9 @@ stages:
     response:
       status_code: 401
 
-  - *go_to_company_login
-  - *sign_in_there
-
   - name: signing in again is refused
-    request: *come_back
+    request: *sign_in
     response:
-      status_code: [302, 303]
-      headers:
-        location: /console/?sign_in=refused
+      status_code: 401
+      json:
+        error: { type: invalid_request_error, code: wrong_credentials, message: !anystr }

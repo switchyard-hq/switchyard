@@ -23,15 +23,15 @@ TAVERN_VERSION ?= 4.0.2
 # Checks the CloudFormation template in deploy/aws.
 CFN_LINT_VERSION ?= 1.64.0
 # What test-acceptance runs: everything that needs nothing but the stack itself.
-ACCEPTANCE_TESTS ?= --ignore=knowledge-base --ignore=company-login
+ACCEPTANCE_TESTS ?= --ignore=knowledge-base --ignore=sign-in
 # The shell scripts' unit tests (bats) run under kcov in this image (tests/scripts/Dockerfile).
 SCRIPT_TEST_IMAGE ?= switchyard-script-tests
 
 COMPOSE = docker compose -f deploy/compose.yaml
-OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.mock-login.yaml compose.tls.yaml compose.knowledge-base.yaml
+OVERRIDES = compose.local-llm.yaml compose.mock-llm.yaml compose.tls.yaml compose.knowledge-base.yaml
 
 .PHONY: help all repos check-deploy check-aws check-observability test-scripts docker \
-	up up-mock-llm up-local-llm up-tls up-knowledge-base upload-knowledge check-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base test-acceptance-company-login
+	up up-mock-llm up-local-llm up-tls up-knowledge-base upload-knowledge check-knowledge certs down secrets test-acceptance test-acceptance-knowledge-base test-acceptance-sign-in
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -86,8 +86,8 @@ docker: ## Build the edge image; fail if it is over IMAGE_MAX_MB.
 up: secrets ## Start the local stack on :8080 and Grafana on :3000; the Gemini key comes from .env.
 	$(COMPOSE) up -d --build --wait
 
-up-mock-llm: secrets ## The local stack with mocks in place of Gemini and the company login: no key or account needed.
-	$(COMPOSE) -f deploy/compose.mock-llm.yaml -f deploy/compose.mock-login.yaml up -d --build --wait
+up-mock-llm: secrets ## The local stack with a mock in place of Gemini: no key needed.
+	$(COMPOSE) -f deploy/compose.mock-llm.yaml up -d --build --wait
 
 up-local-llm: secrets ## The local stack with Ollama first in the chain and Gemini behind it; pulls the model once.
 	$(COMPOSE) -f deploy/compose.local-llm.yaml up -d --build --wait
@@ -176,5 +176,5 @@ test-acceptance-knowledge-base: ## Upload a file and ask about it, against the s
 	$(MAKE) upload-knowledge FILE=tests/acceptance/knowledge-base/files/acceptance-leave-policy.md TO=shared
 	$(MAKE) test-acceptance ACCEPTANCE_TESTS=knowledge-base
 
-test-acceptance-company-login: ## Sign a person in and use every admin API, against make up-mock-llm with make up-knowledge-base.
-	$(MAKE) test-acceptance ACCEPTANCE_TESTS=company-login
+test-acceptance-sign-in: ## Sign a person up and in and use every admin API, against a stack with make up-knowledge-base.
+	$(MAKE) test-acceptance ACCEPTANCE_TESTS=sign-in
