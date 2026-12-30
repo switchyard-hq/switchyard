@@ -1,0 +1,35 @@
+# The mock company login in place of Google or Microsoft: people sign in to
+# the console with no account anywhere. It believes any email address, but
+# only people an admin has added get in (cmd/mock-company-login in the
+# team-manager repo).
+#   make up-mock-llm  (starts it too; make down stops it)
+services:
+  mock-company-login:
+    build:
+      context: ${SWITCHYARD_REPOS:-../..}/team-manager
+      target: mock-company-login
+    image: switchyard-mock-company-login:local
+    command:
+      - -issuer=http://mock-company-login:8091
+      - -browser-url=http://localhost:8091
+      - -redirect-url=http://localhost:8080/admin/v1/sign-in/callback
+    # For this machine's browser only: whoever reaches it can sign in as
+    # anyone. The acceptance tests reach it from a container, which on Linux
+    # (CI) takes MOCK_LOGIN_ADDRESS=0.0.0.0.
+    ports:
+      - "${MOCK_LOGIN_ADDRESS:-127.0.0.1}:8091:8091"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 32m
+    cpus: 0.25
+
+  team-manager:
+    environment:
+      SWITCHYARD_LOGIN_ISSUER_URL: http://mock-company-login:8091
+      SWITCHYARD_LOGIN_CLIENT_ID: switchyard
+      SWITCHYARD_LOGIN_CLIENT_SECRET: mock-client-secret
+      SWITCHYARD_PUBLIC_URL: http://localhost:8080
+    depends_on:
+      mock-company-login: { condition: service_started }
