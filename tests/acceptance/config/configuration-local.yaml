@@ -11,7 +11,5 @@
 
 variables:
   base_url: http://host.docker.internal:8080
-  # The mock company login (make up-mock-llm).
-  company_login_url: http://host.docker.internal:8091
   # Seconds to wait for each answer.
   timeout: 60

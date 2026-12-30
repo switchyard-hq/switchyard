@@ -137,10 +137,8 @@ jobs:
           repository: switchyard-hq/knowledge-base
           path: knowledge-base
           persist-credentials: false
-      - name: Start the stack with the mock provider and the mock company login
+      - name: Start the stack with the mock provider
         run: make up-mock-llm
-        env:
-          MOCK_LOGIN_ADDRESS: 0.0.0.0 # the tests reach it from a container
       - name: Wait for the gateway to load its keys
         run: |
           for _ in $(seq 60); do
@@ -152,14 +150,14 @@ jobs:
         run: make test-acceptance
       - name: Add the knowledge base and ask it about an uploaded file
         run: make up-knowledge-base test-acceptance-knowledge-base
-      - name: Sign a person in and use every admin API
-        run: make test-acceptance-company-login
+      - name: Sign a person up and in and use every admin API
+        run: make test-acceptance-sign-in
       - name: Show the services' logs on failure
         if: failure()
-        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.mock-login.yaml -f deploy/compose.knowledge-base.yaml logs --no-color --tail 200 llm-gateway team-manager usage-ledger knowledge-base-api knowledge-base-worker edge postgres
+        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.knowledge-base.yaml logs --no-color --tail 200 llm-gateway team-manager usage-ledger knowledge-base-api knowledge-base-worker edge postgres
       - name: Stop the stack
         if: always()
-        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.mock-login.yaml -f deploy/compose.knowledge-base.yaml down --volumes --remove-orphans
+        run: docker compose -f deploy/compose.yaml -f deploy/compose.mock-llm.yaml -f deploy/compose.knowledge-base.yaml down --volumes --remove-orphans
 
   quality-gate:
     needs: [detect-changes, lint, unit-tests]
