@@ -11,6 +11,8 @@ differs from the file here on `main`.
 | `events/usage-event.v1.json` | llm-gateway (topic `switchyard.usage.v1`) | usage-ledger |
 | `http/team-manager-internal.v1.yaml` | team-manager | llm-gateway, knowledge-base (keys); usage-ledger, knowledge-base (console sessions) |
 | `http/usage-ledger-internal.v1.yaml` | usage-ledger | llm-gateway |
+| `http/llm-gateway-internal.v1.yaml` | llm-gateway | knowledge-base; agent-runner (planned) |
+| `http/knowledge-base-internal.v1.yaml` | knowledge-base | agent-runner (planned) |
 
 ## Changing a contract
 

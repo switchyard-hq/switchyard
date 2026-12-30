@@ -1,0 +1,128 @@
+openapi: 3.0.3
+info:
+  title: knowledge-base internal API
+  version: "1"
+  description: >-
+    Called by other Switchyard services only, never by clients: the edge
+    answers 404 for /internal/. Every call needs the shared service token.
+servers:
+  - url: http://knowledge-base-api:8080
+security:
+  - serviceToken: []
+paths:
+  /internal/v1/keys/{key_id}/knowledge/query:
+    post:
+      operationId: queryKnowledgeForKey
+      summary: Answer a question for the team of an API key, by the key's ID.
+      description: >-
+        For work that goes on after the team's own request has ended, such as
+        an agent run. Same rules as the public POST /v1/knowledge/query: only
+        the team's files and the shared ones are searched, sensitive data is
+        removed, and every citation is checked. The model call is made through
+        llm-gateway for the same key, so the team's rate limit and budget
+        apply.
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          description: key_id of team-manager's key snapshot
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Query"
+            example:
+              question: How long is parental leave?
+      responses:
+        "200":
+          description: The answer, or found false when the files do not hold one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Answer"
+              example:
+                answer: "You get 90 days of paid parental leave [1]."
+                found: true
+                citations:
+                  - id: 1
+                    document: leave.md
+                    section: Parental leave
+                    quote: 90 days of paid parental leave
+        "401":
+          description: The service token is missing or wrong (invalid_service_token).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: No active key has this ID (key_not_active).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Any other error of the public route, llm-gateway's 429 included.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Query:
+      type: object
+      required: [question]
+      additionalProperties: false
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        model:
+          type: string
+          nullable: true
+          description: a model or alias of llm-gateway; the knowledge base's default when left out
+    Answer:
+      type: object
+      required: [answer, found, citations]
+      properties:
+        answer:
+          type: string
+        found:
+          type: boolean
+        citations:
+          type: array
+          items:
+            type: object
+            required: [id, document, section, quote]
+            properties:
+              id:
+                type: integer
+              document:
+                type: string
+              section:
+                type: string
+              quote:
+                type: string
+                description: stands word for word in the document
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [message, type, code]
+          properties:
+            message:
+              type: string
+            type:
+              type: string
+            code:
+              type: string
