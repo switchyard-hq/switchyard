@@ -1,0 +1,50 @@
+# promtool unit tests of the agents' recording rules (make check-observability).
+
+rule_files:
+  - ../rules/switchyard.yml
+
+evaluation_interval: 1m
+
+tests:
+  # No worker at all, reported by two api replicas: stuck, and not counted twice.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_agent_open_runs{status="queued",instance="a"}'
+        values: '3x30'
+      - series: 'switchyard_agent_open_runs{status="queued",instance="b"}'
+        values: '3x30'
+    promql_expr_test:
+      - expr: switchyard_agent_queue:stuck_runs
+        eval_time: 20m
+        exp_samples:
+          - labels: 'switchyard_agent_queue:stuck_runs'
+            value: 3
+
+  # Agents at work until minute 15, when their worker hangs with a run in hand.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_agent_open_runs{status="running",instance="a"}'
+        values: '1x40'
+      - series: 'switchyard_agent_steps_total{action="model",instance="w"}'
+        values: '0+2x15 30x25'
+    promql_expr_test:
+      - expr: switchyard_agent_queue:stuck_runs
+        eval_time: 15m
+        exp_samples: []
+      - expr: switchyard_agent_queue:stuck_runs
+        eval_time: 27m
+        exp_samples:
+          - labels: 'switchyard_agent_queue:stuck_runs'
+            value: 1
+
+  # Tickets that wait for a person are nobody's fault.
+  - interval: 1m
+    input_series:
+      - series: 'switchyard_agent_open_runs{status="waiting_approval",instance="a"}'
+        values: '4x30'
+      - series: 'switchyard_agent_open_runs{status="queued",instance="a"}'
+        values: '0x30'
+    promql_expr_test:
+      - expr: switchyard_agent_queue:stuck_runs
+        eval_time: 20m
+        exp_samples: []
