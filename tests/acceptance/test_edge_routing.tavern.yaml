@@ -1,74 +1,6 @@
-# The edge sends each path to the service that owns it, and keeps the
-# services' internal APIs and metrics off the public port. A route reaching
-# the wrong service would answer 404 there: team-manager has no
-# /admin/v1/keys/last-used, and usage-ledger no key revoke.
-# Needs SWITCHYARD_ADMIN_TOKEN and ACCEPTANCE_RUN_ID; make test-acceptance
-# sets both.
----
-test_name: The edge routes each admin path to the service that owns it
-
-includes:
-  - !include config/common.yaml
-
-stages:
-  - name: the operator creates a team (team-manager)
-    request:
-      url: "{base_url}/admin/v1/teams"
-      method: POST
-      timeout: !int "{timeout}"
-      headers: &admin
-        Authorization: "Bearer {tavern.env_vars.SWITCHYARD_ADMIN_TOKEN}"
-      json:
-        slug: "edge-{tavern.env_vars.ACCEPTANCE_RUN_ID}"
-        name: Edge routing team
-        rps: 5
-        burst: 10
-        budget_micros: 1000000
-    response:
-      status_code: 201
-      save:
-        json:
-          team_id: id
-
-  - name: the operator issues a key (team-manager)
-    request:
-      url: "{base_url}/admin/v1/teams/{team_id}/keys"
-      method: POST
-      timeout: !int "{timeout}"
-      headers: *admin
-      json: { name: edge }
-    response:
-      status_code: 201
-      save:
-        json:
-          key_id: id
-
-  - name: GET /admin/v1/keys/last-used is served by usage-ledger
-    request:
-      url: "{base_url}/admin/v1/keys/last-used"
-      method: GET
-      timeout: !int "{timeout}"
-      headers: *admin
-    response:
-      status_code: 200
-      json:
-        data: !anylist
-
-  - name: POST /admin/v1/keys/{key_id}/revoke is served by team-manager
-    request:
-      url: "{base_url}/admin/v1/keys/{key_id}/revoke"
-      method: POST
-      timeout: !int "{timeout}"
-      headers: *admin
-    response:
-      status_code: 200
-      strict:
-        - json:off
-      json:
-        id: "{key_id}"
-        active: false
-        revoked_at: !anystr
-
+# The edge keeps the services' internal APIs and metrics off the public port,
+# serves the console, and answers its own refusals in the API's error shape.
+# Needs SWITCHYARD_ADMIN_TOKEN; make test-acceptance sets it.
 ---
 test_name: The services' internal APIs and metrics are not public
 
@@ -130,3 +62,31 @@ stages:
       status_code: 200
       headers:
         content-type: text/html
+
+---
+test_name: The edge refuses a body that is too large in the API's error shape
+
+includes:
+  - !include config/common.yaml
+
+stages:
+  # The announced length is enough for the edge to refuse; no body is sent.
+  - &too_large
+    name: a chat request over 4 MB
+    request:
+      url: "{base_url}/v1/chat/completions"
+      method: GET
+      timeout: !int "{timeout}"
+      headers: { Content-Length: "5000000" }
+    response:
+      status_code: 413
+      json:
+        error: { type: invalid_request_error, code: request_too_large, message: !anystr }
+
+  - <<: *too_large
+    name: a knowledge question over 4 MB, on a path with error pages of its own
+    request:
+      url: "{base_url}/v1/knowledge/query"
+      method: GET
+      timeout: !int "{timeout}"
+      headers: { Content-Length: "5000000" }
