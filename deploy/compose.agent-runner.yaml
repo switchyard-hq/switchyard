@@ -1,9 +1,11 @@
 # The agent runner: AI agents that research a goal in the company's files and
-# draft a ticket. Optional, and it needs the knowledge base:
+# draft a ticket, which is created once a person approved it in the console.
+# Optional, and it needs the knowledge base:
 #   make up-agent-runner  (on top of a running stack; starts the knowledge base
 #                          too; make down stops it all)
 services:
-  # Takes and shows runs, under /v1/agents/ through the edge.
+  # Takes and shows runs, under /v1/agents/ through the edge, and approvals
+  # under /admin/v1/agents/.
   agent-runner-api: &agent-runner
     build:
       context: ${SWITCHYARD_REPOS:-../..}/agent-runner
@@ -13,6 +15,9 @@ services:
     environment:
       DATABASE_URL_FILE: /run/secrets/agent_runner_database_url
       SWITCHYARD_SERVICE_TOKEN_FILE: /run/secrets/service_token
+      # Your own ticket system, if .env names one; else the stand-in below.
+      TICKET_WEBHOOK_URL: ${TICKET_WEBHOOK_URL:-http://ticket-inbox:8080/tickets}
+      TICKET_WEBHOOK_TOKEN: ${TICKET_WEBHOOK_TOKEN:-for-the-local-ticket-inbox}
     secrets: [agent_runner_database_url, service_token]
     depends_on:
       postgres: { condition: service_healthy }
@@ -33,6 +38,23 @@ services:
     <<: *agent-runner
     command: [worker]
     healthcheck: { disable: true }
+
+  # Stands in for a ticket system: shows approved tickets at
+  # http://localhost:8090/tickets/<run ID>, until it stops.
+  ticket-inbox:
+    image: switchyard-agent-runner:local # for its Python
+    depends_on: [agent-runner-api] # which builds the image
+    restart: unless-stopped
+    entrypoint: [python, /ticket_inbox.py]
+    ports: ["127.0.0.1:8090:8080"]
+    environment: { PUBLIC_ADDRESS: "http://localhost:8090/tickets/" }
+    volumes: ["./ticket-inbox/ticket_inbox.py:/ticket_inbox.py:ro"]
+    healthcheck: { disable: true }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    cpus: 0.1
 
 secrets:
   agent_runner_database_url: { file: secrets/agent_runner_database_url }

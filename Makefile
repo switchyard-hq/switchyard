@@ -103,7 +103,7 @@ up-knowledge-base: secrets ## Add the knowledge base, with Qdrant and an S3 and 
 	$(COMPOSE) -f deploy/compose.knowledge-base.yaml up -d --build --wait knowledge-base-api knowledge-base-worker
 
 up-agent-runner: up-knowledge-base ## Add the agent runner to the running stack, with the knowledge base it searches.
-	$(COMPOSE) -f deploy/compose.agent-runner.yaml up -d --build --wait agent-runner-api agent-runner-worker
+	$(COMPOSE) -f deploy/compose.agent-runner.yaml up -d --build --wait agent-runner-api agent-runner-worker ticket-inbox
 
 upload-knowledge: ## Put a file in the knowledge base: FILE=handbook.md TO=shared, or TO=teams/<team-slug>.
 	@test -n "$(FILE)" && test -n "$(TO)" || { echo "usage: make upload-knowledge FILE=handbook.md TO=shared"; exit 2; }
