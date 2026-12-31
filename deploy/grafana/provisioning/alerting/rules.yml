@@ -586,3 +586,49 @@ groups:
         annotations:
           summary: "Qdrant is not answering: the knowledge base cannot answer questions."
           runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#dependency-down
+      - uid: agent-runs-stuck
+        title: Agent runs stuck
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "switchyard_agent_queue:stuck_runs"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Runs are open and no agent has taken a step for at least 5 minutes."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#agent-runs-stuck
+      - uid: agent-runs-broken
+        title: Agent runs broken
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum by (result) (increase(switchyard_agent_runs_ended_total{result=~\"pickup_limit|internal_error|ticket_refused\"}[15m])) > 0"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent runs ended because something broke ({{ $labels.result }}); an approved ticket may not have been created."
+          runbook_url: https://github.com/switchyard-hq/switchyard/blob/main/README.md#agent-runs-broken

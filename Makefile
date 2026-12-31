@@ -74,7 +74,7 @@ check-observability: ## Check the Prometheus config and unit-test the recording 
 	MSYS_NO_PATHCONV=1 docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" \
 		-v /dev/null:/run/secrets/qdrant_api_key:ro $(PROMETHEUS_IMAGE) check config /etc/prometheus/prometheus.yml
 	MSYS_NO_PATHCONV=1 docker run --rm --entrypoint promtool -v "$(CURDIR)/deploy/prometheus:/etc/prometheus:ro" \
-		-w /etc/prometheus/tests $(PROMETHEUS_IMAGE) test rules slo_test.yml knowledge_test.yml
+		-w /etc/prometheus/tests $(PROMETHEUS_IMAGE) test rules slo_test.yml knowledge_test.yml agents_test.yml
 
 docker: ## Build the edge image; fail if it is over IMAGE_MAX_MB.
 	docker build -t $(IMAGE) -f deploy/docker/edge.Dockerfile .

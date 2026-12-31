@@ -78,6 +78,7 @@ Each feature is proven by an end-to-end scenario test in the service that owns i
 | Spend reports by team, model and day | P5 | usage-ledger `TestSpendReports_FinanceSeesEveryCallOnce` |
 | Answers from company files, sources checked, pay and personal data removed | | knowledge-base `test_an_uploaded_file_answers_with_its_source`, `test_a_planted_salary_reaches_nothing` |
 | A goal turned into a drafted ticket by agents, going on after a crash | | agent-runner `test_a_goal_becomes_a_ticket_with_its_sources`, `test_a_killed_workers_run_is_finished_by_another` |
+| Agents that plan with what the team researched before, and never with another team's | | agent-runner `test_a_run_is_told_of_the_teams_similar_ones`, `test_a_team_never_recalls_another_teams_runs` |
 | No ticket created without a named person's approval, whatever a file or a model says | | agent-runner `test_an_approved_ticket_is_created_as_it_was_shown`, `test_no_text_can_approve_a_ticket` |
 | New providers by config (factory pattern) | P6 | llm-gateway `TestScenario_S7_NewProviderByConfig` |
 | Bounded failure when every provider is down | P7 | llm-gateway `TestScenario_S8_AllProvidersDown502` |
@@ -160,6 +161,8 @@ curl localhost:8080/v1/agents/runs/<id> -H "Authorization: Bearer $KEY"   # unti
 ```
 
 Then sign in to the console as an approver or admin, open **Approvals**, and approve the ticket. The local stack shows it at the run's `ticket_url`; to use your own ticket system, see [Connecting a ticket system](https://github.com/switchyard-hq/agent-runner#connecting-a-ticket-system). Approvers see the tickets of every team.
+
+**Agent runs** in the console lists what agents did for every team and who decided. A team lists its own with `GET /v1/agents/runs`, and deletes one with `DELETE /v1/agents/runs/<id>`: agents then no longer plan with it either ([Memory](https://github.com/switchyard-hq/agent-runner#memory)).
 
 ### Choosing a model
 
@@ -346,6 +349,7 @@ The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, w
 | control plane | team-manager's admin API and outbox, and the gateways' key snapshots |
 | ledger | usage-ledger's consumer lag, stored events, store time, retention |
 | knowledge base | files waiting, processed, refused and failed; questions, and where their time goes; Qdrant |
+| agents | runs open, stuck, at work and waiting for a person; how they ended; steps; the agent runner's API |
 | infrastructure | containers, PostgreSQL, Valkey, Kafka, each service's Go runtime |
 
 **Following one request.** Every signal carries the trace ID, and a trace crosses services:
@@ -363,7 +367,7 @@ The local stack runs Prometheus, Loki, Tempo and Grafana next to the services, w
 | team-manager | `outbox_events_published_total`, `outbox_publish_failures_total`, `admin_auth_failures_total` |
 | usage-ledger | `cost_micros_total{team,provider}`, `ledger_events_total{result}`, `ledger_store_errors_total`, `ledger_store_duration_seconds`, `ledger_retention_deleted_total`, `ledger_retention_runs_total{result}`, `admin_auth_failures_total` |
 | knowledge-base | `knowledge_queue_messages{state}`, `knowledge_queue_up`, `knowledge_files{status}`, `knowledge_file_duration_seconds{result}`, `knowledge_questions_total{result}`, `knowledge_search_duration_seconds`, `knowledge_model_duration_seconds`, `policy_snapshot_age_seconds` |
-| agent-runner | `agent_open_runs{status}`, `agent_runs_ended_total{result}`, `agent_runs_handed_back_total`, `policy_snapshot_age_seconds` |
+| agent-runner | `agent_open_runs{status}`, `agent_runs_ended_total{result}`, `agent_steps_total{action}`, `agent_runs_handed_back_total`, `policy_snapshot_age_seconds` |
 
 Kafka consumer lag comes from kafka-exporter (`kafka_consumergroup_lag{consumergroup="switchyard-ledger"}`). Recording rules in `deploy/prometheus/rules/` precompute what dashboards and alerts read.
 
@@ -574,6 +578,26 @@ Over 5% of the questions got a 5xx. A 429 from a team's limits does not count, a
    - **500:** a bug. The log has the error's type and where it was raised, never the question.
 2. If the *model* line of *Where the time goes* has risen as well, look at the *gateway* dashboard.
 
+### Agent runs stuck
+
+Runs are open and no agent has taken a step for at least 5 minutes. Teams wait; nothing is lost. A ticket that waits for a person does not raise this.
+
+1. Run `compose ps -a agent-runner-worker` and `compose logs --tail=100 agent-runner-worker`.
+   - **It is down:** fix what the log says, then `compose up -d agent-runner-worker`.
+   - **It is up and says nothing:** it hangs. `compose restart agent-runner-worker`; the runs go on where they were.
+   - **`queue not reached`:** PostgreSQL is down ([Dependency down](#dependency-down)).
+2. If runs only queue up while others are at work, run more workers: `compose up -d --scale agent-runner-worker=3`.
+
+These commands need the agent runner's Compose file too: `docker compose -f deploy/compose.yaml -f deploy/compose.knowledge-base.yaml -f deploy/compose.agent-runner.yaml ...`.
+
+### Agent runs broken
+
+Runs ended because something broke. They are not tried again: once the cause is fixed, the team starts them anew. The alert names the result; in the console, *Agent runs* with status *failed* lists them.
+
+- **`pickup_limit`:** llm-gateway, knowledge-base or the ticket system was down for about 5 minutes, or a worker crashed on the run each time. The worker's log has `run waits` with where it happened.
+- **`ticket_refused`:** a person approved the ticket, but the ticket system would not take it. The usual cause is `TICKET_WEBHOOK_URL`: what listens there answers with a 4xx.
+- **`internal_error`:** a bug. The log has `run broke` with the run's ID, the error's type and where it was raised, never the goal.
+
 ### Dependency down
 
 PostgreSQL, Valkey, Kafka or Qdrant, or its exporter, is not answering.
@@ -605,7 +629,7 @@ This repo tests the assembled system:
 | The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
-| Agents through the edge: a goal in, a ticket that names the uploaded file out, a goal with a salary refused, a ticket created once an approver approved it | `make up-agent-runner`, then `make test-acceptance-agent-runner` | yes |
+| Agents through the edge: a goal in, a ticket that names the uploaded file out, a goal with a salary refused, a ticket created once an approver approved it, and a run deleted by its team | `make up-agent-runner`, then `make test-acceptance-agent-runner` | yes |
 | Accounts through the edge: a person signs up, is let in, may only look, becomes an admin, is removed; every service agrees | `make up-knowledge-base`, then `make test-acceptance-sign-in` | yes |
 | Everything a PR needs without a stack | `make all` | yes |
 

@@ -104,3 +104,13 @@ groups:
         expr: |
           (sum(rate(switchyard_http_requests_total{route="/v1/knowledge/query",status=~"5.."}[5m])) or vector(0))
           / sum(rate(switchyard_http_requests_total{route="/v1/knowledge/query"}[5m]))
+
+  - name: switchyard-agents
+    rules:
+      # Open runs while no agent takes a step: a dead worker, or one that hangs.
+      # A run that waits for a person is not stuck. The api counts the runs, so
+      # this holds without any worker.
+      - record: switchyard_agent_queue:stuck_runs
+        expr: |
+          max(sum by (instance) (switchyard_agent_open_runs{status=~"queued|running"})) > 0
+          unless sum(increase(switchyard_agent_steps_total[10m])) > 0

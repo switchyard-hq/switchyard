@@ -248,6 +248,46 @@ stages:
           title: "{shown_title}"
         ticket_url: "http://localhost:8090/tickets/{ticket_run_id}"
 
+  - name: the team deletes that run
+    request:
+      url: "{base_url}/v1/agents/runs/{ticket_run_id}"
+      method: DELETE
+      timeout: !int "{timeout}"
+      headers: *team
+    response:
+      status_code: 204
+
+  - name: its list has only the first run left
+    request:
+      url: "{base_url}/v1/agents/runs"
+      method: GET
+      timeout: !int "{timeout}"
+      headers: *team
+    response:
+      status_code: 200
+      strict: [json:off]
+      json:
+        runs:
+          - id: "{run_id}"
+            status: succeeded
+        next_before: null
+
+  - name: the approver still sees who decided, but no goal
+    request:
+      url: "{base_url}/admin/v1/agents/runs?team_id={team_id}"
+      method: GET
+      timeout: !int "{timeout}"
+    response:
+      status_code: 200
+      strict: [json:off]
+      json:
+        runs:
+          - id: "{ticket_run_id}"
+            goal: null
+            decision: approved
+            decided_by: "approver-{tavern.env_vars.ACCEPTANCE_RUN_ID}@example.com"
+          - id: "{run_id}"
+
 ---
 test_name: The agent runner refuses a caller without a key
 
