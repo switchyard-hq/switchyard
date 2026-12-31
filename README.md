@@ -674,6 +674,10 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 | 429 `edge_rate_limited` | One client address went over the edge's rate limit, so the edge refused the calls before any service saw them. |
 | 503 `budget_unavailable` | Valkey or usage-ledger is down and this replica does not know the team's month yet. Bring them back; known teams keep working meanwhile. |
 | 502 with `attempts` listed | Every chain entry failed. Each attempt names its provider, model and the status it got: 429 for a quota, 5xx for an outage, 401 or 403 for a bad key. |
+| 400 `upstream_rejected` | The provider refused the request itself, such as a prompt longer than the model takes. Sending it again will not help. |
+| 502 `upstream_rejected` | The provider refused the gateway: a bad API key, or a model it does not offer. The message holds its status. |
+| 502 `service_unreachable` or 504 `service_timeout` | The edge got no answer from the service behind the path. Check that it runs: `docker compose -f deploy/compose.yaml ps`. |
+| Status 499 in logs and metrics | The client left before its answer was ready. Not an error of the service. |
 | The console asks for the admin token again | The admin API answered 401: the token changed, or `deploy/secrets/admin_token` was regenerated. Sign in with the current one. |
 | The edge answers 404 or 502 after a config change | Its config is bind-mounted: recreate it (`docker compose -f deploy/compose.yaml up -d --force-recreate edge`). |
 | `make up-local-llm` answers from Gemini only | The model is still downloading, or Ollama is out of memory (2 GB). `docker compose -f deploy/compose.yaml -f deploy/compose.local-llm.yaml logs ollama`. |
