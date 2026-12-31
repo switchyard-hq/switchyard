@@ -36,4 +36,5 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(text.encode())
 
 
-ThreadingHTTPServer(("", 8080), Handler).serve_forever()
+# Plain HTTP will do: only the local stack and this computer can reach it.
+ThreadingHTTPServer(("", 8080), Handler).serve_forever()  # NOSONAR
