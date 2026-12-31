@@ -1,7 +1,5 @@
-# The mock provider in place of Gemini: the stack runs with no API key and
-# costs nothing. llm-gateway's mock-llm profile points the gateway at the
-# mock (cmd/mock-llm in the llm-gateway repo), which answers every prompt
-# the same way. CI runs the acceptance tests on this stack.
+# A mock provider in place of Gemini: no API key, no cost, the same answer to
+# every prompt. CI runs the acceptance tests on this stack.
 #   make up-mock-llm  (make down stops it)
 services:
   mock-llm:
