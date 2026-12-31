@@ -5,10 +5,8 @@
 #                 limits and budgets count as good)
 #   overhead      99% of served requests spend under 10ms in the gateway
 #                 itself (switchyard_gateway_overhead_seconds)
-# Burn rate is the error ratio over a window divided by the error budget
-# (1 - objective): 1 spends the budget in exactly 30 days, 14.4 in two.
-# The alerts (Grafana) pair a long and a short window, as in the Google SRE
-# workbook: 1h and 5m above 14.4 pages, 6h and 30m above 6 warns.
+# Burn rate: the error ratio over the error budget; 1 spends it in 30 days,
+# 14.4 in two. Grafana's alerts pair a long and a short window.
 
 groups:
   - name: switchyard-slo
@@ -68,19 +66,12 @@ groups:
 
   - name: switchyard-traffic
     rules:
-      - record: route_status:switchyard_http_requests:rate5m
-        expr: sum by (route, status) (rate(switchyard_http_requests_total[5m]))
       - record: route:switchyard_http_request_duration_seconds:p99_5m
         expr: histogram_quantile(0.99, sum by (le, route) (rate(switchyard_http_request_duration_seconds_bucket[5m])))
       - record: switchyard_gateway_overhead_seconds:p99_5m
         expr: histogram_quantile(0.99, sum by (le) (rate(switchyard_gateway_overhead_seconds_bucket[5m])))
       - record: provider:switchyard_request_duration_seconds:p95_5m
         expr: histogram_quantile(0.95, sum by (le, provider) (rate(switchyard_request_duration_seconds_bucket[5m])))
-      # The share of each provider instance's attempts that failed.
-      - record: provider:switchyard_provider_attempts_errors:ratio_rate5m
-        expr: |
-          sum by (provider) (rate(switchyard_provider_attempts_total{outcome="error"}[5m]))
-          / sum by (provider) (rate(switchyard_provider_attempts_total[5m]))
       - record: team_direction:switchyard_tokens:rate5m
         expr: sum by (team, direction) (rate(switchyard_tokens_total[5m]))
       - record: team:switchyard_cost_dollars:increase1h
