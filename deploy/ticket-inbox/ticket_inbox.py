@@ -5,9 +5,10 @@ ticket per Idempotency-Key, and its address in the answer.
 """
 
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PUBLIC_ADDRESS = "http://localhost:8090/tickets/"
+PUBLIC_ADDRESS = os.environ["PUBLIC_ADDRESS"]
 TICKETS: dict[str, dict] = {}
 
 
