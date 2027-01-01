@@ -1,6 +1,6 @@
 # Contributing to Switchyard
 
-Switchyard is eight repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this umbrella repo, six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner) and go-service-kit, the library the Go services share. They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
+Switchyard is eight repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this repo (the contracts, the local stack and the system tests), six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner) and go-service-kit, the library the Go services share. They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
 
 ## 1. Set up
 
