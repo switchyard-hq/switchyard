@@ -1,6 +1,6 @@
 # Contributing to Switchyard
 
-Switchyard is five repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this umbrella repo and four services (llm-gateway, team-manager, usage-ledger, admin-console). They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
+Switchyard is eight repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this umbrella repo, six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner) and go-service-kit, the library the Go services share. They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
 
 ## 1. Set up
 
@@ -12,7 +12,7 @@ Clone the repos side by side; the local stack builds each service from its folde
 mkdir switchyard-hq && cd switchyard-hq
 git clone https://github.com/switchyard-hq/switchyard.git
 cd switchyard
-make repos      # clones the four service repos beside this one
+make repos      # clones the service repos beside this one
 make all        # this repo's checks; each service repo has its own make all
 ```
 
@@ -61,7 +61,6 @@ internal/
   app/<usecase>/               use cases; each declares the small interfaces it needs
   infra/<technology>/          adapters: postgres, valkey, kafka feeds, rest, metrics
   integrations/<system>/       clients of systems the service does not own: LLM providers, other services
-  platform/                    shared plumbing: config, secrets, logging, health, shutdown
 resources/                     configs per profile, contract copies, migrations and SQL
 ```
 
@@ -71,7 +70,7 @@ resources/                     configs per profile, contract copies, migrations 
 | A use case that coordinates rules and I/O | `internal/app/<usecase>` |
 | Code that talks to this service's database, cache or queue, or serves its HTTP API | `internal/infra/<technology>` |
 | Code that calls an LLM provider or another Switchyard service | `internal/integrations/<system>` |
-| Config, logging or server plumbing every service needs | `internal/platform` |
+| Config, logging or server plumbing every Go service needs | the [go-service-kit](https://github.com/switchyard-hq/go-service-kit) repo |
 | Wiring a service together | `cmd/<service>/main.go` |
 
 Imports point inward only: `cmd → infra / integrations → app → domain`. The domain never imports the outer layers.
@@ -84,7 +83,7 @@ Step-by-step recipes for adding an endpoint, a domain concept, a use case, a pro
 |---|---|---|
 | Unit | next to the code, `*_test.go` | none |
 | Integration (real PostgreSQL, Kafka, Valkey) | next to the adapter, `*_integration_test.go` | `integration` |
-| Service end to end, neighbours faked | `cmd/<service>/main_test.go` + one `<domain>_test.go` per domain or use case | `e2e` |
+| Service end to end, other services faked | `cmd/<service>/main_test.go` + one `<domain>_test.go` per domain or use case | `e2e` |
 | The whole system through the edge | this repo, `tests/acceptance/` (YAML, Tavern) | none |
 
 - Name tests for the behaviour: `TestLoadSecret_ErrorsWhenUnset`. Prefer table tests; use fake clocks, not sleeps.

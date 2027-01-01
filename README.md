@@ -36,6 +36,7 @@ This is the umbrella repo. It holds what the services share: the contracts betwe
 | [admin-console](https://github.com/switchyard-hq/admin-console) | the operator's web app (React) | the admin APIs, through the edge |
 | [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, with the asking team's key; team-manager (internal API); Qdrant; its PostgreSQL database; S3 and SQS |
 | [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources, created in your ticket system once a person approves it; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
+| [go-service-kit](https://github.com/switchyard-hq/go-service-kit) | the Go library the three Go services share: config, secrets, logs, traces, metrics, servers, Kafka and PostgreSQL connections | — |
 | switchyard (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
 The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and four internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
@@ -64,7 +65,7 @@ Switchyard fixes these in one place, without changing how applications call the 
 
 ## Features
 
-Each feature is proven by an end-to-end scenario test in the service that owns it. The tests run against the real service, PostgreSQL, Kafka and Valkey, with fakes for the provider and the neighbouring services:
+Each feature is proven by an end-to-end scenario test in the service that owns it. The tests run against the real service, PostgreSQL, Kafka and Valkey, with fakes for the provider and the other services:
 
 | Feature | Fixes | Scenario test |
 |---|---|---|
@@ -686,7 +687,7 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 ## Design decisions
 
 - **Services own their data.** team-manager's database holds teams and keys; usage-ledger's holds the ledger. A service learns another's data only through a contract: an internal API, or an event on Kafka. A schema change in one service never breaks another.
-- **The gateway keeps working when its neighbours don't.** It serves from its last key snapshot while team-manager is down. While usage-ledger is down, it charges budgets against the counters already in Valkey. Calls stop only for what it cannot know.
+- **The gateway keeps working when the services it calls don't.** It serves from its last key snapshot while team-manager is down. While usage-ledger is down, it charges budgets against the counters already in Valkey. Calls stop only for what it cannot know.
 - **Budgets are reserved before the call, settled after.** A call reserves its worst-case cost (its `max_tokens` at the dearest price in the chain) and settles at its real cost. Concurrent calls can never overspend a budget, only briefly under-use it.
 - **Degraded, not down, when Valkey fails.** For teams it has seen this month, each replica keeps spending from its share of what was left (`1/gateway_replicas`). It refuses teams it has not seen. A bounded overspend is better than an outage; an unbounded one is not.
 - **An outbox, not dual writes.** team-manager writes each change and its event in one transaction and relays the event to Kafka. A key revocation can never be saved without its event, or the other way round.
