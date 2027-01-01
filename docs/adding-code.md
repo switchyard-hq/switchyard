@@ -37,16 +37,20 @@ cmd/<service>/              main.go (composition root), configuration.go, the e2
 internal/domain/<context>/  business rules: standard library only
 internal/app/<usecase>/     use cases; each declares the small interfaces it needs
 internal/infra/<technology>/ adapters: rest, postgres, kafka feeds, valkey, metrics
-internal/integrations/<x>/  clients of systems the service does not own (providers, neighbours)
-internal/platform/          config, secrets, logging, telemetry, servers, Kafka
+internal/integrations/<x>/  clients of systems the service does not own (providers, other services)
 resources/                  config per profile, contract copies, migrations and queries
 ```
 
 Imports point inward only: `cmd → infra / integrations → app → domain`.
 
+What every Go service needs (config, secrets, logging, telemetry, servers,
+Kafka and PostgreSQL connections, admin and service tokens) is in
+[go-service-kit](https://github.com/switchyard-hq/go-service-kit). Change it
+there, tag a release, then raise the version in each service.
+
 ### An endpoint
 
-1. **DTOs** in `internal/infra/rest/wire.go`: the request and response
+1. **DTOs** in `internal/infra/rest/json_bodies.go`: the request and response
    structs with `json` tags, a comment on each field (it becomes the field's
    description in Swagger), and `} // @name PublicName` after the struct.
    Add a `toDomain()`-style method that maps the request to the domain type
@@ -101,7 +105,7 @@ Imports point inward only: `cmd → infra / integrations → app → domain`.
 `internal/app/<usecase>/<usecase>.go`.
 
 - It coordinates domain rules and I/O. It **declares the small interfaces it
-  needs** (a repository, a provider, a neighbour's client), next to where it
+  needs** (a repository, a provider, another service's client), next to where it
   uses them.
 - Constructor `New(deps..., opts Options) *Service`. Every tunable value goes
   in `Options`, and from there into the config.
@@ -111,7 +115,7 @@ Imports point inward only: `cmd → infra / integrations → app → domain`.
 ### An LLM provider (llm-gateway)
 
 `internal/integrations/<provider>/`: `<provider>.go` (the `provider.Provider`
-methods), `wire.go` (its JSON shapes), `stream.go` (its stream format).
+methods), `json_bodies.go` (its JSON shapes), `stream.go` (its stream format).
 
 1. Map the provider's errors to `*provider.Error` (status, `Retryable`,
    `RetryAfter`), so the router knows whether to retry, fall back or give up.
@@ -129,7 +133,7 @@ internal API, shaped by the contract in `resources/contracts/http/`.
   never puts the token in an error.
 - The use case that needs it declares the interface; the client satisfies it.
 - Decide what happens while the other service is down, and test it in the
-  e2e spec with the fake neighbour stopped. The gateway serves its last key
+  e2e spec with the fake service stopped. The gateway serves its last key
   snapshot while team-manager is down, for example.
 
 ### An outside resource (database pool, queue, cache)
@@ -239,8 +243,8 @@ record's headers. Test spans with `sdk/trace/tracetest.NewSpanRecorder`.
 ## A console page (admin-console)
 
 1. Copy the service's new `api/openapi/<service>.json` into
-   `resources/api/`, then `make gen-api`: `src/api/<service>-schema.d.ts`
-   gets the new types (`make check` fails if they are stale, and
+   `resources/api/`, then `make generate`: `src/api/<service>-schema.d.ts`
+   gets the new types (`make lint` fails if they are stale, and
    `make check-contracts` if the copy differs from the service's `main`).
 2. Add the call to `createClient` in `src/api/client.ts` (and to
    `fakeClient` in `src/test/render.tsx`), with a test in `client.test.ts`.
@@ -287,5 +291,7 @@ cache.
   tests are `TestE2E_<Behaviour>`; an e2e test that proves a feature or
   failure mode the README lists is `TestScenario_<id>_<Behaviour>`
   (`TestScenario_S4_KeyRevokedAcrossReplicas`), in its domain's file.
+- **Names explain themselves**: `options`, not `opts`; `requestForEntry`, not
+  `forEntry`. Short names are for idioms only (`ctx`, `err`, `id`, receivers).
 - **Folders** are packages: short, lowercase, one word, no stutter
   (`routing.Router`, not `routing.RoutingService`).
