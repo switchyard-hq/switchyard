@@ -12,7 +12,7 @@ service. Each recipe lists the files to touch, in order. Run the repo's
 | Teams, their limits and budgets, API keys, the audit log, tenancy events | team-manager |
 | Usage events stored, spend reports, keys' last use, retention, month-to-date spend | usage-ledger |
 | The operator's web app | admin-console |
-| A contract between services, the local stack (Compose, edge, monitoring), acceptance tests, ops scripts | switchyard (this repo) |
+| A contract between services, the local stack (Compose, edge, monitoring), acceptance tests, ops scripts | switchyard-platform (this repo) |
 
 A change that touches two services goes in this order, one PR each:
 

@@ -10,8 +10,8 @@ Clone the repos side by side; the local stack builds each service from its folde
 
 ```sh
 mkdir switchyard-hq && cd switchyard-hq
-git clone https://github.com/switchyard-hq/switchyard.git
-cd switchyard
+git clone https://github.com/switchyard-hq/switchyard-platform.git
+cd switchyard-platform
 make repos      # clones the service repos beside this one
 make all        # this repo's checks; each service repo has its own make all
 ```

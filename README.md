@@ -2,7 +2,7 @@
 
 **A self-hosted LLM traffic control plane.** Switchyard sits between your applications and LLM providers (Google Gemini first, any other provider by config). It gives every team its own API key, rate limit and monthly budget, and fails over between providers and keys without the application noticing. It also reports exactly what each team spends.
 
-[![Quality checks](https://github.com/switchyard-hq/switchyard/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/switchyard-hq/switchyard/actions/workflows/quality-checks.yml)
+[![Quality checks](https://github.com/switchyard-hq/switchyard-platform/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/switchyard-hq/switchyard-platform/actions/workflows/quality-checks.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 > **Status:** feature-complete for its first release, and split into four services. Every feature below is proven by a scenario test in the service that owns it. See the [roadmap](#roadmap) for what comes next.
@@ -37,7 +37,7 @@ This is the umbrella repo. It holds what the services share: the contracts betwe
 | [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, with the asking team's key; team-manager (internal API); Qdrant; its PostgreSQL database; S3 and SQS |
 | [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources, created in your ticket system once a person approves it; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
 | [go-service-kit](https://github.com/switchyard-hq/go-service-kit) | the Go library the three Go services share: config, secrets, logs, traces, metrics, servers, Kafka and PostgreSQL connections | — |
-| switchyard (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
+| switchyard-platform (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
 The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and four internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
 
@@ -100,8 +100,8 @@ You need Docker (Docker Desktop on Windows and macOS), `git` and `make` (Windows
 
 ```sh
 mkdir switchyard-hq && cd switchyard-hq
-git clone https://github.com/switchyard-hq/switchyard.git
-cd switchyard
+git clone https://github.com/switchyard-hq/switchyard-platform.git
+cd switchyard-platform
 make repos     # clones llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base and agent-runner beside this repo
 ```
 
