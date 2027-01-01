@@ -243,8 +243,8 @@ record's headers. Test spans with `sdk/trace/tracetest.NewSpanRecorder`.
 ## A console page (admin-console)
 
 1. Copy the service's new `api/openapi/<service>.json` into
-   `resources/api/`, then `make gen-api`: `src/api/<service>-schema.d.ts`
-   gets the new types (`make check` fails if they are stale, and
+   `resources/api/`, then `make generate`: `src/api/<service>-schema.d.ts`
+   gets the new types (`make lint` fails if they are stale, and
    `make check-contracts` if the copy differs from the service's `main`).
 2. Add the call to `createClient` in `src/api/client.ts` (and to
    `fakeClient` in `src/test/render.tsx`), with a test in `client.test.ts`.
