@@ -100,12 +100,12 @@ jobs:
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: switchyard
+        working-directory: switchyard-platform
     steps:
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: switchyard
+          path: switchyard-platform
           persist-credentials: false
       - name: Check out llm-gateway
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

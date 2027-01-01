@@ -2,21 +2,21 @@
 
 **A self-hosted LLM traffic control plane.** Switchyard sits between your applications and LLM providers (Google Gemini first, any other provider by config). It gives every team its own API key, rate limit and monthly budget, and fails over between providers and keys without the application noticing. It also reports exactly what each team spends.
 
-[![Quality checks](https://github.com/switchyard-hq/switchyard/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/switchyard-hq/switchyard/actions/workflows/quality-checks.yml)
+[![Quality checks](https://github.com/switchyard-hq/switchyard-platform/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/switchyard-hq/switchyard-platform/actions/workflows/quality-checks.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-> **Status:** feature-complete for its first release, and split into four services. Every feature below is proven by a scenario test in the service that owns it. See the [roadmap](#roadmap) for what comes next.
+> **Status:** feature-complete for its first release, and split into services: four at its core, and two optional ones that answer from company files and run AI agents. Every feature below is proven by a scenario test in the service that owns it. See the [roadmap](#roadmap) for what comes next.
 
 **Owner:** [@hammadallauddin](https://github.com/hammadallauddin)
 
-This is the umbrella repo. It holds what the services share: the contracts between them, the local stack that runs them together (Compose, the nginx edge, PostgreSQL, Kafka, Valkey, Prometheus, Loki, Tempo and Grafana), the acceptance tests that call the whole system through the edge, and the ops scripts. Each service lives in its own repo and builds, tests and ships on its own.
+This repo, `switchyard-platform`, is where to start. It holds what the services share: the contracts between them, the local stack that runs them together (Compose, the nginx edge, PostgreSQL, Kafka, Valkey, Prometheus, Loki, Tempo and Grafana), the acceptance tests that call the whole system through the edge, and the ops scripts. Each service lives in its own repo and builds, tests and ships on its own.
 
 ## Architecture
 
 ```text
                      ┌───────────── edge (nginx, :8080) ─────────────┐
  apps        /v1/ ──▶│──▶ llm-gateway ×2                              │
- operators /admin/ ─▶│──▶ team-manager (teams, keys)                  │
+ operators /admin/ ─▶│──▶ team-manager (teams, keys, sign-in)         │
                      │──▶ usage-ledger (spend, reports, last use)     │
  browser /console/ ─▶│──▶ admin-console                               │
                      └────────────────────────────────────────────────┘
@@ -26,18 +26,28 @@ This is the umbrella repo. It holds what the services share: the contracts betwe
  llm-gateway ──▶ Valkey (rate-limit buckets, budget counters)
  llm-gateway ── Kafka switchyard.usage.v1 ───────────────▶ usage-ledger
  team-manager ─ Kafka switchyard.tenancy.v1 (outbox) ────▶ llm-gateway (reload keys now)
+ usage-ledger ── POST /internal/v1/session-check ────────▶ team-manager (who is signed in)
 ```
+
+The two optional services sit behind the same edge (`/v1/knowledge/`, `/v1/agents/`) and build on the core:
+
+```text
+ knowledge-base ──▶ llm-gateway (model calls), team-manager (keys, sessions), Qdrant, PostgreSQL, S3 and SQS
+ agent-runner ────▶ knowledge-base (searches), llm-gateway (model calls), team-manager (keys, sessions), PostgreSQL
+```
+
+Calls between the services go one way only: agent-runner → knowledge-base → llm-gateway → usage-ledger → team-manager. A service may skip steps, but none calls back up, so there is no cycle. Keep it that way: what a lower service has to tell a higher one goes out as an event.
 
 | Repo | What it owns | Talks to |
 |---|---|---|
 | [llm-gateway](https://github.com/switchyard-hq/llm-gateway) | `/v1/chat/completions`: team keys, rate limits, budgets, the model chain with retries, fallback and breakers; a usage event per call | team-manager and usage-ledger (internal APIs), Valkey, Kafka |
-| [team-manager](https://github.com/switchyard-hq/team-manager) | teams, their limits and budgets, API keys (hashed), the audit log; the admin API for them | its PostgreSQL database; Kafka (tenancy events, through an outbox) |
-| [usage-ledger](https://github.com/switchyard-hq/usage-ledger) | every usage event, once each; daily totals; spend reports and keys' last use; each team's month-to-date spend | its PostgreSQL database; Kafka (reads usage events) |
+| [team-manager](https://github.com/switchyard-hq/team-manager) | teams, their limits and budgets, API keys (hashed), the people who may use the console and their sign-in, the audit log; the admin API for them | its PostgreSQL database; Kafka (tenancy events, through an outbox) |
+| [usage-ledger](https://github.com/switchyard-hq/usage-ledger) | every usage event, once each; daily totals; spend reports and keys' last use; each team's month-to-date spend | team-manager (internal API); its PostgreSQL database; Kafka (reads usage events) |
 | [admin-console](https://github.com/switchyard-hq/admin-console) | the operator's web app (React) | the admin APIs, through the edge |
-| [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, with the asking team's key; team-manager (internal API); Qdrant; its PostgreSQL database; S3 and SQS |
+| [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, for the team that asked; team-manager (internal APIs); Qdrant; its PostgreSQL database; S3 and SQS |
 | [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources, created in your ticket system once a person approves it; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
 | [go-service-kit](https://github.com/switchyard-hq/go-service-kit) | the Go library the three Go services share: config, secrets, logs, traces, metrics, servers, Kafka and PostgreSQL connections | — |
-| switchyard (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
+| switchyard-platform (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
 The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and four internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
 
@@ -100,8 +110,8 @@ You need Docker (Docker Desktop on Windows and macOS), `git` and `make` (Windows
 
 ```sh
 mkdir switchyard-hq && cd switchyard-hq
-git clone https://github.com/switchyard-hq/switchyard.git
-cd switchyard
+git clone https://github.com/switchyard-hq/switchyard-platform.git
+cd switchyard-platform
 make repos     # clones llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base and agent-runner beside this repo
 ```
 
@@ -640,7 +650,7 @@ CI runs all of them. Its e2e job builds the whole stack from each service's `mai
 
 ```text
 contracts/                    the Kafka events and internal HTTP APIs between the services (canonical copies)
-deploy/compose.yaml           the local stack: the four services, the edge, PostgreSQL, Kafka, Valkey, observability
+deploy/compose.yaml           the local stack: the four core services, the edge, PostgreSQL, Kafka, Valkey, observability
 deploy/compose.knowledge-base.yaml  the optional knowledge base, Qdrant, and an S3 and SQS emulator
 deploy/compose.agent-runner.yaml  the optional agent runner
 deploy/ticket-inbox/          stands in for a ticket system in the local stack
@@ -679,7 +689,7 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 | 502 `upstream_rejected` | The provider refused the gateway: a bad API key, or a model it does not offer. The message holds its status. |
 | 502 `service_unreachable` or 504 `service_timeout` | The edge got no answer from the service behind the path. Check that it runs: `docker compose -f deploy/compose.yaml ps`. |
 | Status 499 in logs and metrics | The client left before its answer was ready. Not an error of the service. |
-| The console asks for the admin token again | The admin API answered 401: the token changed, or `deploy/secrets/admin_token` was regenerated. Sign in with the current one. |
+| The console asks you to sign in again | Your 12-hour session ended, or you lost access. With the admin token: `deploy/secrets/admin_token` was regenerated, so use the current one. |
 | The edge answers 404 or 502 after a config change | Its config is bind-mounted: recreate it (`docker compose -f deploy/compose.yaml up -d --force-recreate edge`). |
 | `make up-local-llm` answers from Gemini only | The model is still downloading, or Ollama is out of memory (2 GB). `docker compose -f deploy/compose.yaml -f deploy/compose.local-llm.yaml logs ollama`. |
 | `curl https://localhost:8443` fails the certificate check | The certificate is self-signed: install mkcert and delete `deploy/certs/`, or pass `--cacert deploy/certs/edge.pem`. |

@@ -9,10 +9,13 @@ service. Each recipe lists the files to touch, in order. Run the repo's
 | The change | Repo |
 |---|---|
 | Chat API, providers, the model chains and their aliases, routing, rate limits, budget enforcement, key checks | llm-gateway |
-| Teams, their limits and budgets, API keys, the audit log, tenancy events | team-manager |
+| Teams, their limits and budgets, API keys, people and sign-in, the audit log, tenancy events | team-manager |
 | Usage events stored, spend reports, keys' last use, retention, month-to-date spend | usage-ledger |
+| Answers from company files, which files are read, search, what counts as sensitive | knowledge-base |
+| The agents, their limits and memory, approvals, the ticket system | agent-runner |
 | The operator's web app | admin-console |
-| A contract between services, the local stack (Compose, edge, monitoring), acceptance tests, ops scripts | switchyard (this repo) |
+| Config, logs, servers, Kafka and PostgreSQL connections of every Go service | go-service-kit |
+| A contract between services, the local stack (Compose, edge, monitoring), acceptance tests, ops scripts | switchyard-platform (this repo) |
 
 A change that touches two services goes in this order, one PR each:
 
@@ -239,6 +242,32 @@ not its data (`chat <model>`, `process <topic>`), uses semantic-convention
 attributes where they exist, and never holds prompt, completion, key or
 error text. Work that crosses Kafka carries the trace context in the
 record's headers. Test spans with `sdk/trace/tracetest.NewSpanRecorder`.
+
+## Inside a Python service
+
+knowledge-base and agent-runner share one layout, and the same rule: the
+business code declares the small `Protocol`s it needs and never imports
+`infra`.
+
+```text
+src/<package>/<topic>/      business rules and use cases, one package per topic
+src/<package>/infra/        adapters: REST, PostgreSQL, other services, metrics
+src/<package>/bootstrap.py  the wiring, and the two processes (api, worker)
+src/<package>/config.py     the settings, checked at startup
+src/<package>/resources/    migrations
+resources/                  config per profile, contract copies
+tests/unit/, tests/e2e/     plain tests; both processes over real stores
+```
+
+- **An endpoint**: the use case in its topic package, the route and its
+  bodies in `infra/rest_api.py` (`rest_admin_api.py` or
+  `rest_console_api.py` for the console's), then `make docs`.
+- **A setting**: the field in `config.py`, then every
+  `resources/config/configuration-<profile>.yaml`.
+- **A table**: a new migration, never a change to one already merged, and
+  the SQL in the adapter that owns the table.
+- **A metric**: `infra/metrics.py`, named as in the Go services, and the
+  service's README.
 
 ## A console page (admin-console)
 

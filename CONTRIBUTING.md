@@ -1,6 +1,6 @@
 # Contributing to Switchyard
 
-Switchyard is eight repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this umbrella repo, six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner) and go-service-kit, the library the Go services share. They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
+Switchyard is eight repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this repo (the contracts, the local stack and the system tests), six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner) and go-service-kit, the library the Go services share. They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
 
 ## 1. Set up
 
@@ -10,8 +10,8 @@ Clone the repos side by side; the local stack builds each service from its folde
 
 ```sh
 mkdir switchyard-hq && cd switchyard-hq
-git clone https://github.com/switchyard-hq/switchyard.git
-cd switchyard
+git clone https://github.com/switchyard-hq/switchyard-platform.git
+cd switchyard-platform
 make repos      # clones the service repos beside this one
 make all        # this repo's checks; each service repo has its own make all
 ```
