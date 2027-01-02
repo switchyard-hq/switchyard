@@ -23,7 +23,8 @@ services:
       - postgres-data:/var/lib/postgresql
       - ./postgres/create-service-databases.sh:/docker-entrypoint-initdb.d/create-service-databases.sh:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "switchyard", "-d", "switchyard"]
+      # Over TCP: the first start's temporary server answers on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "switchyard", "-d", "switchyard"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -32,6 +33,27 @@ services:
     security_opt: [no-new-privileges:true]
     mem_limit: 512m
     cpus: 1
+
+  # A backup a day of the service databases in backups/daily/, the newest 14
+  # kept; scripts/ops/restore.sh restores one.
+  postgres-backup:
+    image: postgres:19-alpine # the server's version: an older pg_dump refuses a newer server
+    restart: unless-stopped
+    init: true # so that make down need not wait for its sleep
+    entrypoint: [sh, /backup-daily.sh]
+    depends_on:
+      postgres: { condition: service_healthy }
+    secrets: [team_manager_db_password, usage_ledger_db_password, agent_runner_db_password]
+    volumes:
+      - ./postgres/backup-daily.sh:/backup-daily.sh:ro
+      - ../backups:/backups
+    read_only: true
+    tmpfs: [/var/lib/postgresql] # unused, but the image declares a volume there
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE] # to write to the host user's folder, as that user
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.5
 
   kafka:
     # The native (GraalVM) build of Apache Kafka: ready in about a second.
