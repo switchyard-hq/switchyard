@@ -4,7 +4,7 @@
 # Stop Ollama to watch the gateway fail over: scripts/demo/failover.sh.
 services:
   ollama:
-    image: ollama/ollama:0.40.25
+    image: ollama/ollama:0.40.26
     restart: unless-stopped
     volumes:
       - ollama-models:/root/.ollama
