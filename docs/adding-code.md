@@ -57,12 +57,12 @@ it there, tag a release, then raise the version in each service.
 1. **DTOs** in `internal/infra/rest/json_bodies.go`: the request and response
    structs with `json` tags, a comment on each field (it becomes the field's
    description in Swagger), and `} // @name PublicName` after the struct.
-   Add a `toDomain()`-style method that maps the request to the domain type
-   and names the field when something is wrong.
+   Map the request to the domain type, and name the field when something is
+   wrong.
 2. **Handler** in the area's controller, `internal/infra/rest/<area>_controller.go`
    (a new area gets a new file with a `<Area>Controller` struct and a
    `New<Area>Controller` constructor). Decode, call the app service,
-   write the answer with `writeJSON` or `writeError`. Above it, a short swag
+   write the answer with go-service-kit's `httpapi.WriteJSON`, or `writeError`. Above it, a short swag
    comment:
 
    ```go
@@ -145,10 +145,11 @@ internal API, shaped by the contract in `resources/contracts/http/`.
 `cmd/<service>/main.go` opens every resource, and its e2e spec does the
 same. Add a resource in both:
 
-1. **`main.go`**: a field in `resources`, opened from its config block
-   (connection settings, pool size), closed in reverse order, and passed to
-   the services that need it. If readiness depends on it, give the health
-   checks one that pings it.
+1. **`main.go`**: open it in `build` from its config block (connection
+   settings, pool size) and pass it to the services that need it. For
+   PostgreSQL, Kafka and other services' APIs, go-service-kit opens and closes
+   it. Close anything else with `runtime.OnClose`, and if readiness depends on
+   it, add a check that pings it with `runtime.Ready`.
 2. **The e2e spec**: start it as a container (Testcontainers) or an
    in-process fake, and point the test profile at it. Pick the lightest
    faithful image (Kafka: `apache/kafka-native`, ready in about a second).
@@ -169,8 +170,9 @@ A resource that can fail per request picks a side:
    default if it has one and a check in its validation.
 2. The same key, with a comment, in every `resources/config/configuration-<profile>.yaml`.
 3. A secret is never a value in the file: the file names an environment
-   variable (`api_key_env: GEMINI_API_KEY`), read with `platform.LoadSecret`.
-   In the stack, give it as a Compose secret through `<NAME>_FILE`.
+   variable (`api_key_env: GEMINI_API_KEY`), read with
+   `runtime.Secret`. In the stack, give it as a Compose secret through
+   `<NAME>_FILE`.
 
 ### A database table, query and repository (team-manager, usage-ledger)
 
@@ -187,7 +189,7 @@ its own database; never query another's.
    it is out of date.
 3. **Repository**: `internal/infra/postgres/`. It wraps the generated
    queries, maps rows to domain types, and satisfies the interface the use
-   case declared (`var _ admin.TeamRepository = (*Repository)(nil)`).
+   case declared (`var _ teamadmin.TeamRepository = (*Repository)(nil)`).
    Not-found becomes the domain's `ErrNotFound`; a database error never
    leaves the package unwrapped.
 4. **Tests**: an integration test (build tag `integration`) against a real

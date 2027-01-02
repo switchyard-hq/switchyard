@@ -86,10 +86,10 @@ Step-by-step recipes for adding an endpoint, a domain concept, a use case, a pro
 | Service end to end, other services faked | `cmd/<service>/main_test.go` + one `<domain>_test.go` per domain or use case | `e2e` |
 | The whole system through the edge | this repo, `tests/acceptance/` (YAML, Tavern) | none |
 
-- Name tests for the behaviour: `TestLoadSecret_ErrorsWhenUnset`. Prefer table tests; use fake clocks, not sleeps.
+- Name tests for the behaviour: `TestOutbox_RelayTakesAtMostLimit`. Prefer table tests; use fake clocks, not sleeps.
 - Use [testify](https://github.com/stretchr/testify): `require` when the test can't continue, `assert` otherwise, `assert.Eventually` to wait for async work (never `time.Sleep`).
 - Every test calls `t.Parallel()`. Inject dependencies such as `getenv` instead of using `t.Setenv`, which blocks parallel runs.
-- A service's `main.go` has a small `main` that builds the logger, handles signals and calls the exported `Run(ctx, args, getenv, stdout) error`. Only `main` exits.
+- A service's `main.go` hands a `service.Definition` to go-service-kit: `main` calls `service.Main`, and the exported `Run(ctx, process) error` calls `service.Run` for the e2e tests.
 - Its `main_test.go` (black box, `package main_test`) has a `TestMain` that:
   1. starts the containers the service needs;
   2. runs the real migrations;
@@ -115,8 +115,8 @@ golangci-lint and SonarQube enforce most of this; CI fails when it's broken.
 
 - Log with `log/slog` (JSON); the access log already writes one line per request.
 - Levels: INFO for lifecycle and access lines, WARN for degraded-but-serving, ERROR when someone must act. DEBUG is off by default.
-- **Never log** prompt or completion text, `Authorization` headers, API keys or passwords. Wrap credentials in `platform.Secret`; it prints `[REDACTED]`.
-- Services serve HTTP with `platform.ListenAndServe`. On `SIGTERM` it stops accepting requests, and lets in-flight ones finish within the service's drain timeout (`server.drain_timeout`).
+- **Never log** prompt or completion text, `Authorization` headers, API keys or passwords. Load credentials with `runtime.Secret`; its `secret.Value` prints `[REDACTED]`.
+- go-service-kit serves HTTP and stops the service. On `SIGTERM` the service turns not ready, lets in-flight requests finish within `server.drain_timeout`, ends its background work and closes what it opened.
 
 ## 7. Bugs and security
 

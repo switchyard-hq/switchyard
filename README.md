@@ -716,7 +716,7 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 - **Events in, ledger by event ID.** Usage events are written to the ledger once each, by event ID, so a redelivery or a replayed partition never charges twice.
 - **No fallback once a stream has started.** A provider that fails mid-stream ends the client's stream with an error event and `[DONE]`. Splicing a second provider's answer onto the first would hand the client text that no model wrote.
 - **Providers by config.** Each provider type is an adapter behind one port, chosen by a factory from `type:` in the config. A new OpenAI-compatible endpoint needs no code.
-- **Prompts and completions are never stored or logged.** Only token counts, costs and IDs leave the request. The knowledge base does store the text of the files given to it, after removing pay and personal data; no detector is perfect, so never connect payroll or HR folders to its bucket.
+- **The gateway never stores or logs prompts and completions.** Only token counts, costs and IDs leave the request. The knowledge base does store the text of the files given to it, after removing pay and personal data, and the agent runner keeps goals and drafted tickets for 90 days; no detector is perfect, so never connect payroll or HR folders to the knowledge base's bucket.
 
 ## Roadmap
 
@@ -727,7 +727,7 @@ docs/adding-code.md           where a change goes: which repo, and the recipes i
 
 ## Security
 
-Switchyard never stores or logs prompt or completion text. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Prompt and completion text is never logged, and the gateway never stores it. What the two optional services store, and how to report a vulnerability, is in [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
