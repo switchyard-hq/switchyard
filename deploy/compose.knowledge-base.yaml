@@ -9,7 +9,7 @@ services:
   # production this is AWS itself (aws.endpoint_url: null).
   aws-emulator:
     image: motoserver/moto:5.2.7 # keep in step with knowledge-base's e2e tests
-    restart: unless-stopped
+    restart: on-failure
     # For the healthcheck and make upload-knowledge, which call the emulator
     # from inside this container. It takes any credentials.
     environment:
@@ -36,7 +36,7 @@ services:
   # from the files.
   qdrant:
     image: qdrant/qdrant:v1.21.0-unprivileged # keep in step with knowledge-base's e2e tests
-    restart: unless-stopped
+    restart: on-failure
     entrypoint: [sh, -c, 'QDRANT__SERVICE__API_KEY="$$(cat /run/secrets/qdrant_api_key)" exec ./entrypoint.sh']
     environment:
       QDRANT__TELEMETRY_DISABLED: "true"
@@ -60,7 +60,7 @@ services:
     build:
       context: ${SWITCHYARD_REPOS:-../..}/knowledge-base
     image: switchyard-knowledge-base:local
-    restart: unless-stopped
+    restart: on-failure
     command: [api]
     environment:
       DATABASE_URL_FILE: /run/secrets/knowledge_base_database_url

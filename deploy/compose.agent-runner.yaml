@@ -10,7 +10,7 @@ services:
     build:
       context: ${SWITCHYARD_REPOS:-../..}/agent-runner
     image: switchyard-agent-runner:local
-    restart: unless-stopped
+    restart: on-failure
     command: [api]
     environment:
       DATABASE_URL_FILE: /run/secrets/agent_runner_database_url
@@ -44,7 +44,7 @@ services:
   ticket-inbox:
     image: switchyard-agent-runner:local # for its Python
     depends_on: [agent-runner-api] # which builds the image
-    restart: unless-stopped
+    restart: on-failure
     entrypoint: [python, /ticket_inbox.py]
     ports: ["127.0.0.1:8090:8080"]
     environment: { PUBLIC_ADDRESS: "http://localhost:8090/tickets/" }

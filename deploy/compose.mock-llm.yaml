@@ -17,7 +17,7 @@ services:
         "citations": [{"id": 1, "quote": "90 days of paid parental leave"}],
         "questions": ["How many days of parental leave do we get?"],
         "title": "Tell new parents about their leave", "body": "They get 90 days [1]."}
-    restart: unless-stopped
+    restart: on-failure
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

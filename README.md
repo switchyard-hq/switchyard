@@ -126,6 +126,8 @@ make up-mock-llm
 make up        # make down stops either
 ```
 
+Run `make down` when you are done. After a restart of Docker or the computer the stack stays stopped until the next `make up`; a container that crashes still restarts by itself.
+
 Either brings up:
 
 - the edge on :8080 (the console at `/console/`);
@@ -466,7 +468,7 @@ Too many served requests spend over 10ms in the gateway itself (key check, rate 
 
 ### Container restarting
 
-A container restarted at least twice in 15 minutes. Every container restarts by itself unless it was stopped, so a crash loop shows up here, not as a stopped container.
+A container restarted at least twice in 15 minutes. Every container that fails restarts by itself, so a crash loop shows up here, not as a stopped container.
 
 1. `compose ps` shows which one, and `compose logs --tail=200 <service>` shows why it exits. For an out-of-memory kill, compare memory on *infrastructure* with the service's `mem_limit`.
 2. Fix the cause. For a Switchyard service, that is usually a config error or a missing secret at startup. For `postgres-backup`, the daily backup failed: often a full disk, or PostgreSQL is down.
