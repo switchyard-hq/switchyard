@@ -359,7 +359,7 @@ services:
     cpus: 0.25
 
   valkey-exporter:
-    image: oliver006/redis_exporter:v1.100.0
+    image: oliver006/redis_exporter:v1.101.1
     restart: unless-stopped
     environment:
       REDIS_ADDR: redis://valkey:6379
