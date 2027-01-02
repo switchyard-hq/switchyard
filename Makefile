@@ -12,9 +12,9 @@ ORG ?= switchyard-hq
 # The service repos, cloned beside this one (deploy/compose.yaml builds them).
 SERVICE_REPOS = llm-gateway team-manager usage-ledger admin-console knowledge-base agent-runner
 OLLAMA_MODEL ?= gemma3:270m
-# The edge image's name, and the most it may weigh, in MB.
+# The edge image's name, and the most it may weigh to download, in MB.
 IMAGE        ?= switchyard-edge
-IMAGE_MAX_MB ?= 30
+IMAGE_MAX_MB ?= 12
 # promtool comes in the Prometheus image; keep in step with deploy/compose.yaml.
 PROMETHEUS_IMAGE ?= prom/prometheus:v3.17.0
 # Where the acceptance tests point: tests/acceptance/config/configuration-$(ENV).yaml.
@@ -78,8 +78,8 @@ check-observability: ## Check the Prometheus config and unit-test the recording 
 
 docker: ## Build the edge image; fail if it is over IMAGE_MAX_MB.
 	docker build -t $(IMAGE) -f deploy/docker/edge.Dockerfile .
-	@size=$$(docker image inspect $(IMAGE) --format '{{.Size}}'); \
-	echo "image $(IMAGE): $$((size / 1000000)) MB (budget $(IMAGE_MAX_MB) MB)"; \
+	@size=$$(docker save $(IMAGE) | gzip -c | wc -c); \
+	echo "image $(IMAGE): $$((size / 1000000)) MB to download (budget $(IMAGE_MAX_MB) MB)"; \
 	test $$size -le $$(($(IMAGE_MAX_MB) * 1000000))
 
 # ---- Run the stack ----------------------------------------------------------
