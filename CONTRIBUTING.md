@@ -20,14 +20,14 @@ make all        # this repo's checks; each service repo has its own make all
 
 ## 2. Make a change
 
-1. Branch from `main`: `<type>/<short-description>`, type `feat`, `fix`, `chore`, `docs`, `test`, `ci`, `build` or `refactor` (e.g. `feat/gemini-streaming`). One feature per branch. A change across services is one PR per repo, contract first.
+1. Branch from `main`, named after the ticket: `JIRA-023/gemini-streaming`. Without a ticket, use `bug/wrong-retry-delay` for a fix and `chore/update-base-image` for anything else. One topic per branch. A change across services is one PR per repo, contract first.
 2. Write the code and its tests (see sections 3 and 4).
 3. Run the repo's checks:
    - `make all` (in a service it fails if coverage is under 80%).
    - If you touched storage, messaging or wiring, also `make test-integration test-e2e` there (needs Docker).
    - To see the whole system, `make up-mock-llm` and `make test-acceptance` here.
 4. Commit with [Conventional Commits](https://www.conventionalcommits.org/): `feat(gateway): stream responses`, `fix(budget): ...`.
-5. Open a pull request and fill in the checklist. It merges when these checks pass, in every repo:
+5. Open a pull request titled like its branch, `[JIRA-023] Stream Gemini responses`, `[Bug] Fix the wrong retry delay` or `[Chore] Update the base image`, and fill in the checklist. It merges when these checks pass, in every repo:
 
 | Check | In a service | In this repo |
 |---|---|---|
