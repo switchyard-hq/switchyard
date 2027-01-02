@@ -134,7 +134,7 @@ down: ## Stop the local stack, with any override's services (data volumes are ke
 	$(COMPOSE) down --remove-orphans
 
 secrets: ## Create the local stack's secrets in deploy/secrets/ (git-ignored) if they are missing.
-	@mkdir -p deploy/secrets
+	@mkdir -p deploy/secrets backups # Docker would create backups/ as root's
 	@test -s deploy/secrets/postgres_password || \
 		(head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > deploy/secrets/postgres_password)
 	@# Each service's own database role (postgres/create-service-databases.sh) and its URL.

@@ -275,10 +275,12 @@ The edge also rate-limits each client address: 50 calls a second on `/v1/` and 1
 
 ### Backup and restore
 
-Each service's database is backed up on its own:
+While the stack runs, it backs up each service's database once a day to `backups/daily/` and keeps the newest 14 of each. They are on the same computer as the data, so **copy `backups/` to another one** to survive a broken disk. The files hold email addresses and password hashes: keep them private.
+
+Make one by hand before a risky change, and restore either kind the same way. `backup.sh` leaves older backups alone:
 
 ```sh
-scripts/ops/backup.sh      # backups/team_manager-<UTC>.dump and backups/usage_ledger-<UTC>.dump
+scripts/ops/backup.sh      # backups/<database>-<UTC>.dump: team_manager, usage_ledger and agent_runner
 docker compose -f deploy/compose.yaml stop team-manager    # no writes during the restore
 scripts/ops/restore.sh backups/team_manager-20261227T141054Z.dump
 docker compose -f deploy/compose.yaml start team-manager
@@ -286,7 +288,7 @@ docker compose -f deploy/compose.yaml start team-manager
 
 The restore replaces that database's contents in one transaction. For usage-ledger, stop and start `usage-ledger` instead.
 
-The agent runner's runs and tickets are backed up when you ask for it: `DATABASES=agent_runner scripts/ops/backup.sh`. Around its restore, stop and start `agent-runner-api` and `agent-runner-worker`, with `-f deploy/compose.yaml -f deploy/compose.agent-runner.yaml`.
+For the agent runner, stop and start `agent-runner-api` and `agent-runner-worker`, with `-f deploy/compose.yaml -f deploy/compose.agent-runner.yaml`.
 
 **The knowledge base has no database backup:** its passages and file records are rebuilt from the files in its bucket, so the bucket is what to back up. In AWS, versioning does that ([the AWS guide](docs/aws-knowledge-base.md)); the local emulator keeps files in memory only. `make check-knowledge` has every file processed again, and files stay searchable meanwhile. It also takes out every file the bucket no longer holds: after `make down`, upload your files again first. If its database is lost, delete Qdrant's data too, or old text could stay in it:
 
@@ -467,7 +469,7 @@ Too many served requests spend over 10ms in the gateway itself (key check, rate 
 A container restarted at least twice in 15 minutes. Every container restarts by itself unless it was stopped, so a crash loop shows up here, not as a stopped container.
 
 1. `compose ps` shows which one, and `compose logs --tail=200 <service>` shows why it exits. For an out-of-memory kill, compare memory on *infrastructure* with the service's `mem_limit`.
-2. Fix the cause. For a Switchyard service, that is usually a config error or a missing secret at startup.
+2. Fix the cause. For a Switchyard service, that is usually a config error or a missing secret at startup. For `postgres-backup`, the daily backup failed: often a full disk, or PostgreSQL is down.
 
 ### Team budget nearly spent
 
@@ -637,7 +639,7 @@ This repo tests the assembled system:
 | Compose file with every override | `make check-deploy` | no |
 | The knowledge base's AWS template (cfn-lint) | `make check-aws` | yes |
 | Prometheus config and recording rule tests (promtool) | `make check-observability` | yes |
-| The shell scripts (backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
+| The shell scripts (daily and manual backup, restore, failover demo, database setup), with line coverage for SonarQube (bats under kcov; docker, psql and curl faked) | `make test-scripts` | yes |
 | Acceptance (YAML, pytest + Tavern) through the edge, the edge's routing included | `make up-mock-llm` (or `make up`), then `make test-acceptance` | yes |
 | The knowledge base through the edge: upload a file, ask, get its source, have it checked again | `make up-knowledge-base`, then `make test-acceptance-knowledge-base` | yes |
 | Agents through the edge: a goal in, a ticket that names the uploaded file out, a goal with a salary refused, a ticket created once an approver approved it, and a run deleted by its team | `make up-agent-runner`, then `make test-acceptance-agent-runner` | yes |
@@ -657,7 +659,7 @@ deploy/ticket-inbox/          stands in for a ticket system in the local stack
 deploy/compose.*.yaml         its variants: mock-llm, local-llm (Ollama), tls
 deploy/nginx/                 the edge's config and its routes (edge-routes.conf)
 deploy/docker/                the edge's Dockerfile
-deploy/postgres/              creates each service's database and role on first start
+deploy/postgres/              creates each service's database and role on first start; the daily backup
 deploy/prometheus/            scrape config, recording rules and their tests
 deploy/grafana/               dashboards, data sources and alerts
 deploy/loki/, deploy/tempo/   log and trace storage

@@ -3,15 +3,17 @@
 # backups/<database>-<UTC time>.dump, in pg_dump's custom format:
 # compressed, and restorable table by table with scripts/ops/restore.sh.
 # team_manager holds teams, keys, the audit log and the outbox;
-# usage_ledger the usage events and their daily totals. The knowledge base's
-# database is left out: it is rebuilt from the files (make check-knowledge).
+# usage_ledger the usage events and their daily totals; agent_runner the
+# runs and their tickets. The stack also makes a backup a day by itself
+# (deploy/postgres/backup-daily.sh). The knowledge base's database is
+# left out: it is rebuilt from the files (make check-knowledge).
 #
 # Usage: scripts/ops/backup.sh            (the stack must be up: make up)
-# Env:   DATABASES (default "team_manager usage_ledger"),
+# Env:   DATABASES (default "team_manager usage_ledger agent_runner"),
 #        COMPOSE_FILE (default deploy/compose.yaml)
 set -eu
 
-databases=${DATABASES:-team_manager usage_ledger}
+databases=${DATABASES:-team_manager usage_ledger agent_runner}
 compose_file=${COMPOSE_FILE:-deploy/compose.yaml}
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 

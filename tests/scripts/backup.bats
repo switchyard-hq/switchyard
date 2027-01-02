@@ -12,6 +12,7 @@ load test_helper
 	[ "$status" -eq 0 ]
 	[ "$(cat backups/team_manager-*.dump)" = "dump of team_manager" ]
 	[ "$(cat backups/usage_ledger-*.dump)" = "dump of usage_ledger" ]
+	[ "$(cat backups/agent_runner-*.dump)" = "dump of agent_runner" ]
 	[[ "$output" == *"backed up team_manager to backups/team_manager-"*".dump (21 bytes)"* ]]
 	[[ "$output" == *"backed up usage_ledger to backups/usage_ledger-"*".dump (21 bytes)"* ]]
 	! ls backups/*.partial
