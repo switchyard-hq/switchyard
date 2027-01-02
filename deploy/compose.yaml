@@ -48,6 +48,8 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false" # each producer creates its topics
+    # Unused, but the image declares them: each start would leave two empty volumes behind.
+    tmpfs: [/etc/kafka/secrets, /mnt/shared/config]
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
