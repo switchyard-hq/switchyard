@@ -1,6 +1,6 @@
 # Contributing to Switchyard
 
-Switchyard is eight repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this repo (the contracts, the local stack and the system tests), six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner) and go-service-kit, the library the Go services share. They share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
+Switchyard is seven repos in the [switchyard-hq](https://github.com/switchyard-hq) organisation: this repo (the contracts, the local stack and the system tests), and six services (llm-gateway, team-manager, usage-ledger, admin-console, knowledge-base, agent-runner). The Go services run on [go-service-kit](https://github.com/hammadallauddin/go-service-kit), a library kept outside the organisation. The repos share the conventions below; [docs/adding-code.md](docs/adding-code.md) says which repo a change belongs in.
 
 ## 1. Set up
 
@@ -33,9 +33,9 @@ make all        # this repo's checks; each service repo has its own make all
 |---|---|---|
 | `lint` | golangci-lint (Ruff and mypy in the Python services; ESLint, Prettier and tsc in admin-console), generated docs and types up to date, contract copies match | Compose with every override, ShellCheck |
 | `unit-tests` | unit tests, with the race detector | the SLO rule tests (promtool), and the shell scripts' tests (bats, with coverage) |
-| `e2e-tests` | the service's e2e spec (Testcontainers; Playwright for the console); in go-service-kit, `integration-tests` instead | the whole stack from each service's `main`, acceptance tests through the edge |
+| `e2e-tests` | the service's e2e spec (Testcontainers; Playwright for the console) | the whole stack from each service's `main`, acceptance tests through the edge |
 | `quality-gate` | Merged test coverage of at least 90%; SonarQube: no new bugs or vulnerabilities | SonarQube on the deploy config and scripts |
-| `image-scan` | builds the image, Trivy scan (not in go-service-kit, which has no image) | builds the edge image, Trivy scan |
+| `image-scan` | builds the image, Trivy scan | builds the edge image, Trivy scan |
 | `secret-scan` | gitleaks over the history | gitleaks over the history |
 | `vulnerability-scan` | govulncheck (`npm audit` in admin-console) | Trivy over `deploy/` for misconfigurations |
 | `code-security-scan` | CodeQL | CodeQL over the workflows |
@@ -70,7 +70,7 @@ resources/                     configs per profile, contract copies, migrations 
 | A use case that coordinates rules and I/O | `internal/app/<usecase>` |
 | Code that talks to this service's database, cache or queue, or serves its HTTP API | `internal/infra/<technology>` |
 | Code that calls an LLM provider or another Switchyard service | `internal/integrations/<system>` |
-| Config, logging or server plumbing every Go service needs | the [go-service-kit](https://github.com/switchyard-hq/go-service-kit) repo |
+| Start-up, config, logging, Kafka or server plumbing every Go service needs | the [go-service-kit](https://github.com/hammadallauddin/go-service-kit) repo |
 | Wiring a service together | `cmd/<service>/main.go` |
 
 Imports point inward only: `cmd → infra / integrations → app → domain`. The domain never imports the outer layers.

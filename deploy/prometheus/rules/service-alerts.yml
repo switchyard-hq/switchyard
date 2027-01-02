@@ -1,0 +1,42 @@
+# Copied unchanged from go-service-kit's alerts/service-alerts.yml.
+# Prometheus alerts for any service built with this kit. They need no editing:
+# they find the services by the metrics the kit gives them. What each one means
+# and what to do is in README.md, Alerts.
+
+groups:
+  - name: service
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance }} has not answered a scrape for 2 minutes."
+          runbook_url: https://github.com/hammadallauddin/go-service-kit#servicedown
+
+      # A ratio, so that it suits quiet and busy routes alike; and at least 3
+      # failures, so that one on a quiet route does not wake anybody.
+      - alert: ServerErrors
+        expr: |
+          sum by (job, route) (rate({__name__=~".+_http_requests_total", route!="", status=~"5.."}[5m]))
+            / sum by (job, route) (rate({__name__=~".+_http_requests_total", route!=""}[5m])) > 0.05
+          and sum by (job, route) (increase({__name__=~".+_http_requests_total", route!="", status=~"5.."}[5m])) >= 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} fails {{ $value | humanizePercentage }} of the requests to {{ $labels.route }}."
+          runbook_url: https://github.com/hammadallauddin/go-service-kit#servererrors
+
+      # Messages wait and none is being finished. Needs kafka-exporter.
+      - alert: ConsumerStalled
+        expr: |
+          sum by (consumergroup, topic) (kafka_consumergroup_lag) > 0
+          and sum by (consumergroup, topic) (increase(kafka_consumergroup_current_offset[10m])) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.consumergroup }} has {{ $value }} messages waiting on {{ $labels.topic }} and finishes none."
+          runbook_url: https://github.com/hammadallauddin/go-service-kit#consumerstalled
