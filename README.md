@@ -173,7 +173,7 @@ curl localhost:8080/v1/agents/runs/<id> -H "Authorization: Bearer $KEY"   # unti
 
 Then sign in to the console as an approver or admin, open **Approvals**, and approve the ticket. The local stack shows it at the run's `ticket_url`; to use your own ticket system, see [Connecting a ticket system](https://github.com/switchyard-hq/agent-runner#connecting-a-ticket-system). Approvers see the tickets of every team.
 
-**Agent runs** in the console lists what agents did for every team and who decided. A team lists its own with `GET /v1/agents/runs`, and deletes one with `DELETE /v1/agents/runs/<id>`: agents then no longer plan with it either ([Memory](https://github.com/switchyard-hq/agent-runner#memory)).
+**Agent runs** in the console lists what agents did for every team and who decided. A team lists its own with `GET /v1/agents/runs`, and deletes one with `DELETE /v1/agents/runs/<id>`: agents then no longer plan with it either. Runs are also deleted 90 days after they ended; who decided about a ticket stays on record ([Memory](https://github.com/switchyard-hq/agent-runner#memory)).
 
 ### Choosing a model
 
