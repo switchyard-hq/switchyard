@@ -34,6 +34,31 @@ groups:
         annotations:
           summary: "{{ $labels.job }} replica {{ $labels.instance }} has not answered a scrape for 2 minutes."
           runbook_url: https://github.com/switchyard-hq/switchyard-platform/blob/main/README.md#switchyard-down
+      # go-service-kit's alerts, evaluated by Prometheus. ServiceDown is the rule
+      # above, and the chat route has its error budget below.
+      - uid: service-alert
+        title: A service fails requests or is stuck
+        condition: firing
+        data:
+          - refId: query
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max without (alertname, alertstate, severity) (ALERTS{alertstate=\"firing\",alertname=~\"ServerErrors|ConsumerStalled\",route!=\"/v1/chat/completions\"})"
+              instant: true
+          - refId: firing
+            datasourceUid: __expr__
+            model:
+              type: math
+              expression: '$query >= 0'
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ if $labels.route }}{{ $labels.job }} fails over 5% of the requests to {{ $labels.route }}.{{ else }}{{ $labels.consumergroup }} finishes no messages of {{ $labels.topic }}.{{ end }}"
+          runbook_url: https://github.com/switchyard-hq/switchyard-platform/blob/main/README.md#service-alert
       - uid: availability-burn-fast
         title: Error budget burning fast
         condition: firing

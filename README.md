@@ -46,7 +46,7 @@ Calls between the services go one way only: agent-runner → knowledge-base → 
 | [admin-console](https://github.com/switchyard-hq/admin-console) | the operator's web app (React) | the admin APIs, through the edge |
 | [knowledge-base](https://github.com/switchyard-hq/knowledge-base) (optional) | `/v1/knowledge/query`: answers from files dropped in an S3 folder, with checked sources; pay and personal data kept out | llm-gateway, for the team that asked; team-manager (internal APIs); Qdrant; its PostgreSQL database; S3 and SQS |
 | [agent-runner](https://github.com/switchyard-hq/agent-runner) (optional, needs the knowledge base) | `/v1/agents/runs`: AI agents that research a goal in the company's files and draft a ticket with its sources, created in your ticket system once a person approves it; runs survive a crash and have limits | llm-gateway and knowledge-base, for the team that asked; team-manager (internal APIs); its PostgreSQL database |
-| [go-service-kit](https://github.com/switchyard-hq/go-service-kit) | the Go library the three Go services share: config, secrets, logs, traces, metrics, servers, Kafka and PostgreSQL connections | — |
+| [go-service-kit](https://github.com/hammadallauddin/go-service-kit) | the Go library the three Go services run on: start-up and shutdown, config, logs, traces, metrics, servers, Kafka, PostgreSQL, calls between services; kept outside this organisation, because other products use it too | — |
 | switchyard-platform (this repo) | the contracts, the local stack, the acceptance tests, ops scripts | — |
 
 The services talk only through the contracts in [`contracts/`](contracts/README.md): two Kafka events and four internal HTTP APIs, behind a shared service token. Each owns its data, and no service reads another's database. The edge answers 404 for `/internal/`.
@@ -404,6 +404,7 @@ Each SLO is alerted on by burn rate, how fast the error budget is being spent:
 
 - the SLO burns;
 - a service replica down, or a container restarting;
+- a service's route failing, or a Kafka consumer stuck (go-service-kit's alerts, in `deploy/prometheus/rules/service-alerts.yml`);
 - an open provider breaker;
 - a team at 80% and at 100% of its budget;
 - the budget store degraded, or usage events dropped;
@@ -446,6 +447,13 @@ A replica of llm-gateway, team-manager, usage-ledger, the knowledge base or the 
    - team-manager and usage-ledger until their database is reachable ([Dependency down](#dependency-down));
    - a gateway until it has loaded its first key snapshot from team-manager.
 3. Fix the cause, then `compose up -d <service>`.
+
+### Service alert
+
+An alert of go-service-kit, which holds for any service: `ServerErrors` (over 5% of a route's requests fail; the alert names `job` and `route`) or `ConsumerStalled` (messages wait and none is finished; it names `consumergroup` and `topic`).
+
+1. Follow the alert's entry in [go-service-kit's Alerts](https://github.com/hammadallauddin/go-service-kit#alerts).
+2. If several services fail at once, start with what they share ([Dependency down](#dependency-down)).
 
 ### Error budget burn
 
@@ -524,7 +532,7 @@ usage-ledger has been over 1,000 usage events behind for 5 minutes. Spend report
 usage-ledger cannot write usage events to its database. It retries each event with backoff and never skips one, so nothing is lost while it waits.
 
 1. Check PostgreSQL ([Dependency down](#dependency-down)), and connections and transactions on *infrastructure*.
-2. In Loki: `{service_name="usage-ledger"} |= "usage event not stored"` gives the error.
+2. In Loki: `{service_name="usage-ledger"} |= "message not handled"` gives the error.
 
 ### Outbox publish failures
 

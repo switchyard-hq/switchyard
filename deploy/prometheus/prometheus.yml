@@ -1,7 +1,7 @@
 # Prometheus for the local stack (deploy/compose.yaml). It scrapes the
 # services and the exporters, and keeps the recording rules in rules/.
-# Alerts are Grafana's (deploy/grafana/provisioning/alerting), so there is
-# no Alertmanager.
+# Alerts are sent by Grafana (deploy/grafana/provisioning/alerting), so there
+# is no Alertmanager.
 
 global:
   scrape_interval: 15s

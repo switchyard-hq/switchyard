@@ -14,7 +14,7 @@ service. Each recipe lists the files to touch, in order. Run the repo's
 | Answers from company files, which files are read, search, what counts as sensitive | knowledge-base |
 | The agents, their limits and memory, approvals, the ticket system | agent-runner |
 | The operator's web app | admin-console |
-| Config, logs, servers, Kafka and PostgreSQL connections of every Go service | go-service-kit |
+| Start-up, config, logs, servers, Kafka and PostgreSQL of every Go service | go-service-kit |
 | A contract between services, the local stack (Compose, edge, monitoring), acceptance tests, ops scripts | switchyard-platform (this repo) |
 
 A change that touches two services goes in this order, one PR each:
@@ -46,10 +46,11 @@ resources/                  config per profile, contract copies, migrations and 
 
 Imports point inward only: `cmd → infra / integrations → app → domain`.
 
-What every Go service needs (config, secrets, logging, telemetry, servers,
-Kafka and PostgreSQL connections, admin and service tokens) is in
-[go-service-kit](https://github.com/switchyard-hq/go-service-kit). Change it
-there, tag a release, then raise the version in each service.
+What every Go service needs (start-up and shutdown, config, secrets, logging,
+telemetry, servers, Kafka consumers and publishers, PostgreSQL, calls between
+services, admin and service tokens) is in
+[go-service-kit](https://github.com/hammadallauddin/go-service-kit). Change
+it there, tag a release, then raise the version in each service.
 
 ### An endpoint
 
